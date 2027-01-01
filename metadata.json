@@ -1,0 +1,6 @@
+{
+  "name": "زرکاو",
+  "description": "اکتشاف هوشمند معدن، تحلیل آلتراسیون، گسل‌ها، اندیس‌های معدنی، زمین‌شناسی، بررسی محدوده‌های مزایده‌ای و گزارش PDF",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

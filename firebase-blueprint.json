@@ -1,0 +1,197 @@
+{
+  "entities": {
+    "ExplorationReport": {
+      "title": "ExplorationReport",
+      "description": "Smart mineral exploration analysis report for a user-selected map polygon or zone.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the explored region or mineral block."
+        },
+        "centerLat": {
+          "type": "number",
+          "description": "Center latitude in WGS84 decimal degrees."
+        },
+        "centerLon": {
+          "type": "number",
+          "description": "Center longitude in WGS84 decimal degrees."
+        },
+        "areaKm2": {
+          "type": "number",
+          "description": "Area of the selected exploration polygon in square kilometers."
+        },
+        "polygonSummary": {
+          "type": "string",
+          "description": "Summary of vertex coordinates for the selected map region."
+        },
+        "tectonicBelt": {
+          "type": "string",
+          "description": "Major geological / metallogenic belt of Iran."
+        },
+        "mineralPotentialScore": {
+          "type": "integer",
+          "description": "Estimated mineral prospectivity score from 0 to 100."
+        },
+        "dominantAlteration": {
+          "type": "string",
+          "description": "Dominant hydrothermal alteration zone."
+        },
+        "alterationsSummary": {
+          "type": "string",
+          "description": "Detailed hydrothermal alteration analysis."
+        },
+        "faultsSummary": {
+          "type": "string",
+          "description": "Structural geology and fault intersection analysis."
+        },
+        "mineralIndicesSummary": {
+          "type": "string",
+          "description": "Known mineral indices and mineralization targets."
+        },
+        "geologySummary": {
+          "type": "string",
+          "description": "Regional lithology and stratigraphy summary."
+        },
+        "recommendedNextSteps": {
+          "type": "string",
+          "description": "Recommended next-stage exploration actions."
+        },
+        "targetMinerals": {
+          "type": "array",
+          "description": "Target commodities (max 10)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "centerLat",
+        "centerLon",
+        "areaKm2",
+        "polygonSummary",
+        "tectonicBelt",
+        "mineralPotentialScore",
+        "dominantAlteration",
+        "alterationsSummary",
+        "faultsSummary",
+        "mineralIndicesSummary",
+        "geologySummary",
+        "recommendedNextSteps",
+        "targetMinerals",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TenderEvaluation": {
+      "title": "TenderEvaluation",
+      "description": "Geological and technical feasibility evaluation of a mining auction or tender zone.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "tenderCode": {
+          "type": "string",
+          "description": "Tender or auction notice identifier."
+        },
+        "title": {
+          "type": "string",
+          "description": "Name or title of the tender block."
+        },
+        "province": {
+          "type": "string",
+          "description": "Province or mining district."
+        },
+        "targetMineral": {
+          "type": "string",
+          "description": "Primary mineral commodity."
+        },
+        "centerLat": {
+          "type": "number",
+          "description": "Block latitude."
+        },
+        "centerLon": {
+          "type": "number",
+          "description": "Block longitude."
+        },
+        "areaHectares": {
+          "type": "number",
+          "description": "Block area in hectares."
+        },
+        "feasibilityScore": {
+          "type": "integer",
+          "description": "Technical & geological feasibility score from 0 to 100."
+        },
+        "geologicalMatch": {
+          "type": "string",
+          "description": "Match between tender block and local alterations/faults."
+        },
+        "riskAssessment": {
+          "type": "string",
+          "description": "Technical, access, and geological risk assessment."
+        },
+        "biddingRecommendation": {
+          "type": "string",
+          "description": "Actionable due-diligence and bidding strategy notes."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "EVALUATED", "ARCHIVED"],
+          "description": "Evaluation lifecycle status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "tenderCode",
+        "title",
+        "province",
+        "targetMineral",
+        "centerLat",
+        "centerLon",
+        "areaHectares",
+        "feasibilityScore",
+        "geologicalMatch",
+        "riskAssessment",
+        "biddingRecommendation",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/exploration_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ExplorationReport" },
+      "description": "User-owned smart mineral exploration reports."
+    },
+    "/users/{userId}/tender_evaluations/{tenderId}": {
+      "schema": { "$ref": "#/entities/TenderEvaluation" },
+      "description": "User-owned mining tender feasibility evaluations."
+    }
+  }
+}

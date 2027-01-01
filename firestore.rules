@@ -1,0 +1,129 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidExplorationReport(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.centerLat is number && data.centerLat >= -90 && data.centerLat <= 90 &&
+             data.centerLon is number && data.centerLon >= -180 && data.centerLon <= 180 &&
+             data.areaKm2 is number && data.areaKm2 >= 0 && data.areaKm2 <= 1000000 &&
+             data.polygonSummary is string && data.polygonSummary.size() >= 1 && data.polygonSummary.size() <= 500 &&
+             data.tectonicBelt is string && data.tectonicBelt.size() >= 1 && data.tectonicBelt.size() <= 120 &&
+             data.mineralPotentialScore is int && data.mineralPotentialScore >= 0 && data.mineralPotentialScore <= 100 &&
+             data.dominantAlteration is string && data.dominantAlteration.size() >= 1 && data.dominantAlteration.size() <= 80 &&
+             data.alterationsSummary is string && data.alterationsSummary.size() >= 1 && data.alterationsSummary.size() <= 2000 &&
+             data.faultsSummary is string && data.faultsSummary.size() >= 1 && data.faultsSummary.size() <= 2000 &&
+             data.mineralIndicesSummary is string && data.mineralIndicesSummary.size() >= 1 && data.mineralIndicesSummary.size() <= 2000 &&
+             data.geologySummary is string && data.geologySummary.size() >= 1 && data.geologySummary.size() <= 2500 &&
+             data.recommendedNextSteps is string && data.recommendedNextSteps.size() >= 1 && data.recommendedNextSteps.size() <= 2000 &&
+             data.targetMinerals is list && data.targetMinerals.size() <= 10 &&
+             (data.targetMinerals.size() == 0 || data.targetMinerals[0] is string) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTenderEvaluation(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.tenderCode is string && data.tenderCode.size() >= 1 && data.tenderCode.size() <= 60 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.province is string && data.province.size() >= 1 && data.province.size() <= 80 &&
+             data.targetMineral is string && data.targetMineral.size() >= 1 && data.targetMineral.size() <= 80 &&
+             data.centerLat is number && data.centerLat >= -90 && data.centerLat <= 90 &&
+             data.centerLon is number && data.centerLon >= -180 && data.centerLon <= 180 &&
+             data.areaHectares is number && data.areaHectares >= 0 && data.areaHectares <= 10000000 &&
+             data.feasibilityScore is int && data.feasibilityScore >= 0 && data.feasibilityScore <= 100 &&
+             data.geologicalMatch is string && data.geologicalMatch.size() >= 1 && data.geologicalMatch.size() <= 2000 &&
+             data.riskAssessment is string && data.riskAssessment.size() >= 1 && data.riskAssessment.size() <= 2000 &&
+             data.biddingRecommendation is string && data.biddingRecommendation.size() >= 1 && data.biddingRecommendation.size() <= 2000 &&
+             data.status in ['DRAFT', 'EVALUATED', 'ARCHIVED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/exploration_reports/{reportId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(reportId);
+      allow create: if isOwner(userId) &&
+                       isValidId(reportId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'centerLat', 'centerLon', 'areaKm2',
+                         'polygonSummary', 'tectonicBelt', 'mineralPotentialScore',
+                         'dominantAlteration', 'alterationsSummary', 'faultsSummary',
+                         'mineralIndicesSummary', 'geologySummary', 'recommendedNextSteps',
+                         'targetMinerals', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'centerLat', 'centerLon', 'areaKm2',
+                         'polygonSummary', 'tectonicBelt', 'mineralPotentialScore',
+                         'dominantAlteration', 'alterationsSummary', 'faultsSummary',
+                         'mineralIndicesSummary', 'geologySummary', 'recommendedNextSteps',
+                         'targetMinerals', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidExplorationReport(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(reportId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidExplorationReport(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'recommendedNextSteps', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(reportId);
+    }
+
+    match /users/{userId}/tender_evaluations/{tenderId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(tenderId);
+      allow create: if isOwner(userId) &&
+                       isValidId(tenderId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'tenderCode', 'title', 'province', 'targetMineral',
+                         'centerLat', 'centerLon', 'areaHectares', 'feasibilityScore',
+                         'geologicalMatch', 'riskAssessment', 'biddingRecommendation',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'tenderCode', 'title', 'province', 'targetMineral',
+                         'centerLat', 'centerLon', 'areaHectares', 'feasibilityScore',
+                         'geologicalMatch', 'riskAssessment', 'biddingRecommendation',
+                         'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTenderEvaluation(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(tenderId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().status != 'ARCHIVED' &&
+                       isValidTenderEvaluation(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'biddingRecommendation', 'status', 'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(tenderId);
+    }
+  }
+}
