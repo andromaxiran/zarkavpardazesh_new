@@ -212,9 +212,9 @@ fun TendersScreen(
                                                 title = feedItem.title
                                                 province = feedItem.province
                                                 targetMineral = feedItem.targetMineral
-                                                latText = "%.4f".format(feedItem.centerLat)
-                                                lonText = "%.4f".format(feedItem.centerLon)
-                                                areaText = "%.1f".format(feedItem.areaHectares)
+                                                latText = String.format(java.util.Locale.US, "%.4f", feedItem.centerLat)
+                                                lonText = String.format(java.util.Locale.US, "%.4f", feedItem.centerLon)
+                                                areaText = String.format(java.util.Locale.US, "%.1f", feedItem.areaHectares)
                                                 notes = feedItem.notes
                                             }
                                             .testTag("backend_tender_item_$idx"),
@@ -262,8 +262,8 @@ fun TendersScreen(
                     if (mapCentroid != null) {
                         OutlinedButton(
                             onClick = {
-                                latText = "%.4f".format(mapCentroid.lat)
-                                lonText = "%.4f".format(mapCentroid.lon)
+                                latText = String.format(java.util.Locale.US, "%.4f", mapCentroid.lat)
+                                lonText = String.format(java.util.Locale.US, "%.4f", mapCentroid.lon)
                             },
                             modifier = Modifier.testTag("use_map_coords_button"),
                         ) {

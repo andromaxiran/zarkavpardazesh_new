@@ -58,8 +58,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.attemptAutoSignIn
 import com.example.core.authStateFlow
 import com.example.core.configureAppCheck
+import com.example.core.safeCreateCredentialManager
 import com.example.core.signOut
 import com.example.data.ai.ZarkavAiService
+import com.example.data.local.ZarkavLocalGuestStore
 import com.example.data.prefs.SettingsRepository
 import com.example.data.remote.TenderBackendClient
 import com.example.data.repository.ZarkavFirestoreRepository
@@ -121,14 +123,15 @@ private fun ZarkavAppNavigation(
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { safeCreateCredentialManager(context) }
+    var isGuestMode by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (auth.currentUser == null) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = {},
+                onAuthSuccess = { isGuestMode = false },
                 onUnauthenticated = {},
                 scope = scope,
             )
@@ -136,17 +139,36 @@ private fun ZarkavAppNavigation(
     }
 
     val user = currentUser
-    if (user == null) {
-        AuthScreen(
-            onAuthSuccess = {},
-        )
-    } else {
-        key(user.uid) {
-            ZarkavMainShell(
-                user = user,
-                useDarkTheme = useDarkTheme,
-                settingsRepository = settingsRepository,
-                credentialManager = credentialManager,
+    when {
+        user != null -> {
+            LaunchedEffect(user.uid) {
+                isGuestMode = false
+            }
+            key(user.uid) {
+                ZarkavMainShell(
+                    user = user,
+                    useDarkTheme = useDarkTheme,
+                    settingsRepository = settingsRepository,
+                    credentialManager = credentialManager,
+                    onExitGuestMode = { isGuestMode = false },
+                )
+            }
+        }
+        isGuestMode -> {
+            key("guest") {
+                ZarkavMainShell(
+                    user = null,
+                    useDarkTheme = useDarkTheme,
+                    settingsRepository = settingsRepository,
+                    credentialManager = credentialManager,
+                    onExitGuestMode = { isGuestMode = false },
+                )
+            }
+        }
+        else -> {
+            AuthScreen(
+                onAuthSuccess = { isGuestMode = false },
+                onContinueAsGuest = { isGuestMode = true },
             )
         }
     }
@@ -155,26 +177,34 @@ private fun ZarkavAppNavigation(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ZarkavMainShell(
-    user: FirebaseUser,
+    user: FirebaseUser?,
     useDarkTheme: Boolean,
     settingsRepository: SettingsRepository,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
+    onExitGuestMode: () -> Unit,
 ) {
+    val shellKey = user?.uid ?: "guest"
     val viewModel: ZarkavViewModel = viewModel(
-        key = user.uid,
+        key = shellKey,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val repo = if (user != null) {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val db = FirebaseFirestore.getInstance(databaseId)
+                    ZarkavFirestoreRepository(db)
+                } else {
+                    null
+                }
                 ZarkavViewModel(
-                    repository = ZarkavFirestoreRepository(db),
+                    repository = repo,
+                    localGuestStore = ZarkavLocalGuestStore(app.applicationContext),
                     aiService = ZarkavAiService(),
                     settingsRepository = settingsRepository,
                     tenderBackendClient = TenderBackendClient(),
-                    currentUserId = user.uid,
+                    currentUserId = user?.uid,
                 )
             }
         },
@@ -345,8 +375,9 @@ private fun ZarkavMainShell(
                         )
 
                         ZarkavTab.SETTINGS -> SettingsScreen(
-                            userEmail = user.email,
-                            userName = user.displayName,
+                            isGuestMode = user == null,
+                            userEmail = user?.email,
+                            userName = user?.displayName,
                             backendUrl = backendUrl,
                             backendToken = backendToken,
                             isDarkMode = useDarkTheme,
@@ -358,6 +389,7 @@ private fun ZarkavMainShell(
                                     scope = scope,
                                 )
                             },
+                            onExitGuestMode = onExitGuestMode,
                         )
                     }
                 }

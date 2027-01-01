@@ -40,9 +40,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.core.GoogleSignInButton
 
 @Composable
 fun SettingsScreen(
+    isGuestMode: Boolean,
     userEmail: String?,
     userName: String?,
     backendUrl: String,
@@ -51,10 +53,12 @@ fun SettingsScreen(
     onSaveBackendConfig: (url: String, token: String) -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
     onSignOut: () -> Unit,
+    onExitGuestMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var urlInput by remember { mutableStateOf(backendUrl) }
     var tokenInput by remember { mutableStateOf(backendToken) }
+    var authError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(backendUrl, backendToken) {
         urlInput = backendUrl
@@ -68,7 +72,7 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // User Profile Card
+        // User Profile / Guest Mode Card
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = MaterialTheme.shapes.large,
@@ -96,33 +100,63 @@ fun SettingsScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = userName?.takeIf { it.isNotBlank() } ?: "کاربر زرکاو",
+                            text = if (isGuestMode) {
+                                "حالت مهمان (ذخیره روی دستگاه)"
+                            } else {
+                                userName?.takeIf { it.isNotBlank() } ?: "کاربر زرکاو"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            text = userEmail ?: "حساب گوگل متصل",
+                            text = if (isGuestMode) {
+                                "گزارش‌ها در حافظه داخلی دستگاه ذخیره می‌شوند"
+                            } else {
+                                userEmail ?: "حساب گوگل متصل"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
 
-                OutlinedButton(
-                    onClick = onSignOut,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("sign_out_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                if (isGuestMode) {
+                    if (authError != null) {
+                        Text(
+                            text = authError.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    GoogleSignInButton(
+                        onAuthSuccess = { authError = null },
+                        onAuthError = { authError = it },
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.sign_out))
+                    OutlinedButton(
+                        onClick = onExitGuestMode,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("exit_guest_button"),
+                    ) {
+                        Text("بازگشت به صفحه ورود")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sign_out_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.sign_out))
+                    }
                 }
             }
         }

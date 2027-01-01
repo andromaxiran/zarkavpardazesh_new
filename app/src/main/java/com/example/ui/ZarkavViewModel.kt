@@ -5,11 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.ZarkavAiService
 import com.example.data.geology.IranGeologyCatalog
+import com.example.data.local.ZarkavLocalGuestStore
 import com.example.data.model.ExplorationReport
 import com.example.data.model.LatLon
 import com.example.data.model.RegionContextSummary
 import com.example.data.model.TenderEvaluation
-import com.example.data.model.TenderFeedItem
 import com.example.data.model.TenderStatus
 import com.example.data.prefs.SettingsRepository
 import com.example.data.remote.TenderBackendClient
@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private const val TAG = "ZarkavViewModel"
 
@@ -51,7 +52,7 @@ sealed interface TenderAiState {
 sealed interface BackendFeedState {
     data object NotConfigured : BackendFeedState
     data object Loading : BackendFeedState
-    data class Loaded(val items: List<TenderFeedItem>) : BackendFeedState
+    data class Loaded(val items: List<com.example.data.model.TenderFeedItem>) : BackendFeedState
     data class Error(val message: String) : BackendFeedState
 }
 
@@ -63,15 +64,22 @@ data class MapLayerConfig(
 )
 
 class ZarkavViewModel(
-    private val repository: ZarkavFirestoreRepository,
+    private val repository: ZarkavFirestoreRepository?,
+    private val localGuestStore: ZarkavLocalGuestStore,
     private val aiService: ZarkavAiService,
     private val settingsRepository: SettingsRepository,
     private val tenderBackendClient: TenderBackendClient,
-    val currentUserId: String,
+    val currentUserId: String?,
 ) : ViewModel() {
 
+    val isGuestMode: Boolean = currentUserId.isNullOrBlank() || repository == null
+
     val reportsState: StateFlow<CloudUiState<List<ExplorationReport>>> =
-        repository.observeExplorationReports(currentUserId)
+        (if (repository != null && !currentUserId.isNullOrBlank()) {
+            repository.observeExplorationReports(currentUserId)
+        } else {
+            localGuestStore.observeReports()
+        })
             .map<List<ExplorationReport>, CloudUiState<List<ExplorationReport>>> {
                 CloudUiState.Success(it)
             }
@@ -91,7 +99,11 @@ class ZarkavViewModel(
             )
 
     val tendersState: StateFlow<CloudUiState<List<TenderEvaluation>>> =
-        repository.observeTenderEvaluations(currentUserId)
+        (if (repository != null && !currentUserId.isNullOrBlank()) {
+            repository.observeTenderEvaluations(currentUserId)
+        } else {
+            localGuestStore.observeTenders()
+        })
             .map<List<TenderEvaluation>, CloudUiState<List<TenderEvaluation>>> {
                 CloudUiState.Success(it)
             }
@@ -236,11 +248,11 @@ class ZarkavViewModel(
                     },
                 )
                 val polygonSummary = polygon.joinToString(" -> ") {
-                    "(${"%.3f".format(it.lat)}, ${"%.3f".format(it.lon)})"
+                    String.format(Locale.US, "(%.3f, %.3f)", it.lat, it.lon)
                 }.take(500)
 
                 val draftReport = ExplorationReport(
-                    userId = currentUserId,
+                    userId = currentUserId ?: "guest",
                     title = safeTitle.take(120),
                     centerLat = summary.center.lat,
                     centerLon = summary.center.lon,
@@ -257,20 +269,28 @@ class ZarkavViewModel(
                     targetMinerals = aiResult.targetMinerals,
                 )
 
-                val saveResult = repository.saveExplorationReport(draftReport)
-                val savedId = saveResult.getOrNull()
-                if (savedId != null) {
-                    _explorationAiState.value = ExplorationAiState.Completed(
-                        report = draftReport.copy(id = savedId),
-                        savedToCloud = true,
-                    )
-                    _snackbarMessage.value = "تحلیل هوشمند انجام و در حساب شما ذخیره شد."
+                if (repository != null && !currentUserId.isNullOrBlank()) {
+                    val savedId = repository.saveExplorationReport(draftReport).getOrNull()
+                    if (savedId != null) {
+                        _explorationAiState.value = ExplorationAiState.Completed(
+                            report = draftReport.copy(id = savedId),
+                            savedToCloud = true,
+                        )
+                        _snackbarMessage.value = "تحلیل هوشمند انجام و در حساب شما ذخیره شد."
+                    } else {
+                        _explorationAiState.value = ExplorationAiState.Completed(
+                            report = draftReport,
+                            savedToCloud = false,
+                        )
+                        _snackbarMessage.value = "تحلیل آماده شد اما ذخیره ابری با خطا مواجه شد."
+                    }
                 } else {
+                    val localId = localGuestStore.saveReport(draftReport).getOrNull()
                     _explorationAiState.value = ExplorationAiState.Completed(
-                        report = draftReport,
+                        report = if (localId != null) draftReport.copy(id = localId) else draftReport,
                         savedToCloud = false,
                     )
-                    _snackbarMessage.value = "تحلیل آماده شد اما ذخیره ابری با خطا مواجه شد."
+                    _snackbarMessage.value = "تحلیل هوشمند انجام و روی دستگاه ذخیره شد."
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Exploration AI timed out", e)
@@ -290,7 +310,11 @@ class ZarkavViewModel(
 
     fun deleteReport(reportId: String) {
         viewModelScope.launch {
-            val result = repository.deleteExplorationReport(reportId)
+            val result = if (repository != null && !currentUserId.isNullOrBlank()) {
+                repository.deleteExplorationReport(reportId)
+            } else {
+                localGuestStore.deleteReport(reportId)
+            }
             if (result.isSuccess) {
                 _snackbarMessage.value = "گزارش حذف شد."
             } else {
@@ -337,7 +361,7 @@ class ZarkavViewModel(
                     },
                 )
                 val evaluation = TenderEvaluation(
-                    userId = currentUserId,
+                    userId = currentUserId ?: "guest",
                     tenderCode = tenderCode.ifBlank { "ZRK-${System.currentTimeMillis() % 10000}" },
                     title = title.ifBlank { "محدوده مزایده‌ای ${province.ifBlank { "ایران" }}" },
                     province = province.ifBlank { "نامشخص" },
@@ -351,15 +375,25 @@ class ZarkavViewModel(
                     biddingRecommendation = aiResult.biddingRecommendation,
                     status = TenderStatus.EVALUATED.name,
                 )
-                val savedId = repository.saveTenderEvaluation(evaluation).getOrNull()
-                _tenderAiState.value = TenderAiState.Completed(
-                    evaluation = if (savedId != null) evaluation.copy(id = savedId) else evaluation,
-                    savedToCloud = savedId != null,
-                )
-                _snackbarMessage.value = if (savedId != null) {
-                    "ارزیابی محدوده مزایده‌ای ذخیره شد."
+
+                if (repository != null && !currentUserId.isNullOrBlank()) {
+                    val savedId = repository.saveTenderEvaluation(evaluation).getOrNull()
+                    _tenderAiState.value = TenderAiState.Completed(
+                        evaluation = if (savedId != null) evaluation.copy(id = savedId) else evaluation,
+                        savedToCloud = savedId != null,
+                    )
+                    _snackbarMessage.value = if (savedId != null) {
+                        "ارزیابی محدوده مزایده‌ای ذخیره شد."
+                    } else {
+                        "ارزیابی انجام شد اما ذخیره ابری ناموفق بود."
+                    }
                 } else {
-                    "ارزیابی انجام شد اما ذخیره ابری ناموفق بود."
+                    val localId = localGuestStore.saveTender(evaluation).getOrNull()
+                    _tenderAiState.value = TenderAiState.Completed(
+                        evaluation = if (localId != null) evaluation.copy(id = localId) else evaluation,
+                        savedToCloud = false,
+                    )
+                    _snackbarMessage.value = "ارزیابی مزایده روی دستگاه ذخیره شد."
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Tender AI timed out", e)
@@ -377,7 +411,11 @@ class ZarkavViewModel(
 
     fun deleteTenderEvaluation(tenderId: String) {
         viewModelScope.launch {
-            val result = repository.deleteTenderEvaluation(tenderId)
+            val result = if (repository != null && !currentUserId.isNullOrBlank()) {
+                repository.deleteTenderEvaluation(tenderId)
+            } else {
+                localGuestStore.deleteTender(tenderId)
+            }
             if (result.isSuccess) {
                 _snackbarMessage.value = "ارزیابی مزایده‌ای حذف شد."
             } else {

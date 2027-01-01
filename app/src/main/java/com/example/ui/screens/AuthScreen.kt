@@ -55,6 +55,7 @@ import com.example.core.GoogleSignInButton
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
+    onContinueAsGuest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -189,6 +190,19 @@ fun AuthScreen(
                     errorMessage = msg
                 },
             )
+
+            androidx.compose.material3.OutlinedButton(
+                onClick = onContinueAsGuest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("guest_mode_button"),
+            ) {
+                Text(
+                    text = "ورود بدون حساب گوگل (حالت مهمان)",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
 
             Text(
                 text = stringResource(R.string.disclaimer_independent),
