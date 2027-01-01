@@ -130,3 +130,39 @@ data class TenderFeedItem(
     val noticeUrl: String = "",
     val notes: String = "",
 )
+
+enum class BaseMapStyle(val id: String, val faTitle: String) {
+    SATELLITE("satellite", "ماهواره‌ای"),
+    TOPO("topo", "توپوگرافی"),
+    OSM("osm", "معابر"),
+}
+
+data class CadastreBlock(
+    val id: String,
+    val blockCode: String,
+    val title: String,
+    val province: String = "",
+    val mineral: String = "",
+    val status: String = "",
+    val center: LatLon,
+    val polygon: List<LatLon> = emptyList(),
+    val areaHectares: Double = 0.0,
+    val sourceLabel: String = "",
+)
+
+data class GsiFeature(
+    val id: String,
+    val name: String,
+    val category: String,
+    val detail: String,
+    val location: LatLon,
+    val sourceLabel: String = "",
+)
+
+data class GeoPortalQueryResult(
+    val cadastreBlocks: List<CadastreBlock> = emptyList(),
+    val gsiFeatures: List<GsiFeature> = emptyList(),
+    val cadastreStatusMessage: String = "",
+    val gsiStatusMessage: String = "",
+)
+

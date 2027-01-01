@@ -17,6 +17,8 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val BACKEND_ENDPOINT_URL = stringPreferencesKey("backend_endpoint_url")
         val BACKEND_API_TOKEN = stringPreferencesKey("backend_api_token")
+        val CADASTRE_ENDPOINT_URL = stringPreferencesKey("cadastre_endpoint_url")
+        val GSI_ENDPOINT_URL = stringPreferencesKey("gsi_endpoint_url")
         val DARK_FIELD_MODE = booleanPreferencesKey("dark_field_mode")
         val GUEST_MODE_PREFERRED = booleanPreferencesKey("guest_mode_preferred")
     }
@@ -27,6 +29,14 @@ class SettingsRepository(private val context: Context) {
 
     val backendApiToken: Flow<String> = context.zarkavDataStore.data.map { prefs ->
         prefs[Keys.BACKEND_API_TOKEN].orEmpty()
+    }
+
+    val cadastreEndpointUrl: Flow<String> = context.zarkavDataStore.data.map { prefs ->
+        prefs[Keys.CADASTRE_ENDPOINT_URL].orEmpty()
+    }
+
+    val gsiEndpointUrl: Flow<String> = context.zarkavDataStore.data.map { prefs ->
+        prefs[Keys.GSI_ENDPOINT_URL].orEmpty()
     }
 
     val darkFieldMode: Flow<Boolean?> = context.zarkavDataStore.data.map { prefs ->
@@ -41,6 +51,13 @@ class SettingsRepository(private val context: Context) {
         context.zarkavDataStore.edit { prefs ->
             prefs[Keys.BACKEND_ENDPOINT_URL] = url.trim()
             prefs[Keys.BACKEND_API_TOKEN] = token.trim()
+        }
+    }
+
+    suspend fun saveGeoPortalConfig(cadastreUrl: String, gsiUrl: String) {
+        context.zarkavDataStore.edit { prefs ->
+            prefs[Keys.CADASTRE_ENDPOINT_URL] = cadastreUrl.trim()
+            prefs[Keys.GSI_ENDPOINT_URL] = gsiUrl.trim()
         }
     }
 

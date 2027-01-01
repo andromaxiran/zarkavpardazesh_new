@@ -204,6 +204,7 @@ private fun ReportCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(10.dp),
@@ -213,6 +214,8 @@ private fun ReportCard(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
@@ -228,7 +231,7 @@ private fun ReportCard(
             )
 
             Text(
-                text = "آلتراسیون غالب: ${report.dominantAlteration}  |  مساحت: ${"%.1f".format(report.areaKm2)} km²",
+                text = "آلتراسیون غالب: ${report.dominantAlteration}  |  مساحت: ${String.format(Locale.US, "%.1f", report.areaKm2)} km²",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary,
             )
@@ -239,9 +242,11 @@ private fun ReportCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${"%.3f".format(report.centerLat)}°N, ${"%.3f".format(report.centerLon)}°E",
+                    text = "${String.format(Locale.US, "%.3f", report.centerLat)}°N, ${String.format(Locale.US, "%.3f", report.centerLon)}°E",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(

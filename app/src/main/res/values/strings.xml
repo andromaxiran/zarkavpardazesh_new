@@ -1,10 +1,10 @@
 <resources>
     <string name="app_name">زرکاو</string>
     <string name="tagline">سامانه هوشمند اکتشاف معدنی و ارزیابی محدوده‌ها</string>
-    <string name="nav_map">نقشه اکتشاف</string>
-    <string name="nav_reports">گزارش‌های PDF</string>
-    <string name="nav_tenders">محدوده‌های مزایده‌ای</string>
-    <string name="nav_settings">بک‌اند و تنظیمات</string>
+    <string name="nav_map">نقشه</string>
+    <string name="nav_reports">گزارش‌ها</string>
+    <string name="nav_tenders">مزایدات</string>
+    <string name="nav_settings">تنظیمات</string>
     <string name="sign_in_google">ورود با حساب گوگل</string>
     <string name="sign_out">خروج از حساب</string>
     <string name="analyze_region">تحلیل هوشمند محدوده</string>

@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Zarkav Satellite GIS Map</title>
+  <link id="leaflet-css" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background: #0a131c;
+      overflow: hidden;
+      font-family: sans-serif;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #0a131c;
+    }
+    #fallback-canvas {
+      display: none;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    #hud {
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      z-index: 900;
+      background: rgba(11, 18, 24, 0.84);
+      color: #e9eff5;
+      border: 1px solid rgba(234, 179, 8, 0.45);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      direction: ltr;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .leaflet-popup-content-wrapper {
+      background: #131c24;
+      color: #e9eff5;
+      border: 1px solid #2b3a4a;
+      border-radius: 10px;
+      direction: rtl;
+      text-align: right;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .leaflet-popup-tip {
+      background: #131c24;
+    }
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      background: rgba(11, 18, 24, 0.72) !important;
+      color: #9aaabb !important;
+    }
+    .leaflet-control-attribution a {
+      color: #eab308 !important;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <canvas id="fallback-canvas"></canvas>
+  <div id="hud">30.0000° N, 55.8000° E | Z:6</div>
+
+  <script>
+    (function() {
+      var state = {
+        baseMap: 'satellite',
+        drawMode: 'polygon', // 'pan' | 'polygon' | 'box'
+        layers: { belts: true, alterations: true, faults: true, indices: true, cadastre: true },
+        geology: { belts: [], alterations: [], faults: [], indices: [] },
+        cadastreBlocks: [],
+        gsiFeatures: [],
+        polygon: [],
+        center: { lat: 30.0, lon: 55.8 },
+        zoom: 6,
+        useFallback: false
+      };
+
+      var map = null;
+      var baseTileLayers = {};
+      var currentTileLayers = [];
+      var layerGroups = {};
+      var vertexMarkers = [];
+      var userPolygonLayer = null;
+      var userPolylineLayer = null;
+
+      function notifyPolygon(pts) {
+        if (window.ZarkavBridge && window.ZarkavBridge.onPolygonUpdated) {
+          try {
+            window.ZarkavBridge.onPolygonUpdated(JSON.stringify(pts));
+          } catch (e) {}
+        }
+      }
+
+      function updateHud(lat, lon, zoom) {
+        var hud = document.getElementById('hud');
+        if (!hud) return;
+        hud.textContent = Number(lat).toFixed(4) + '° N, ' + Number(lon).toFixed(4) + '° E | Z:' + zoom;
+      }
+
+      function initLeaflet() {
+        if (typeof L === 'undefined') {
+          activateFallbackCanvas();
+          return;
+        }
+        try {
+          map = L.map('map', {
+            center: [state.center.lat, state.center.lon],
+            zoom: state.zoom,
+            zoomControl: false,
+            attributionControl: true
+          });
+
+          baseTileLayers.satellite = L.tileLayer(
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            { maxZoom: 18, attribution: 'Esri Satellite' }
+          );
+          baseTileLayers.satelliteLabels = L.tileLayer(
+            'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+            { maxZoom: 18, opacity: 0.85 }
+          );
+          baseTileLayers.topo = L.tileLayer(
+            'https://tile.opentopomap.org/{z}/{x}/{y}.png',
+            { maxZoom: 17, attribution: 'OpenTopoMap' }
+          );
+          baseTileLayers.osm = L.tileLayer(
+            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            { maxZoom: 19, attribution: 'OpenStreetMap' }
+          );
+
+          layerGroups.belts = L.layerGroup().addTo(map);
+          layerGroups.alterations = L.layerGroup().addTo(map);
+          layerGroups.faults = L.layerGroup().addTo(map);
+          layerGroups.indices = L.layerGroup().addTo(map);
+          layerGroups.cadastre = L.layerGroup().addTo(map);
+          layerGroups.userPoly = L.layerGroup().addTo(map);
+
+          applyBaseMap(state.baseMap);
+          renderGeology();
+          renderCadastreAndGsi();
+          renderSelectedPolygon(true);
+
+          map.on('moveend zoomend', function() {
+            var c = map.getCenter();
+            state.center = { lat: c.lat, lon: c.lng };
+            state.zoom = map.getZoom();
+            updateHud(c.lat, c.lng, state.zoom);
+          });
+
+          map.on('click', function(e) {
+            var lat = Math.max(24.0, Math.min(40.5, e.latlng.lat));
+            var lon = Math.max(43.5, Math.min(64.0, e.latlng.lng));
+            updateHud(lat, lon, map.getZoom());
+
+            if (state.drawMode === 'polygon') {
+              state.polygon.push({ lat: lat, lon: lon });
+              renderSelectedPolygon(false);
+              notifyPolygon(state.polygon);
+            } else if (state.drawMode === 'box') {
+              var span = Math.max(0.02, Math.min(0.28, 1.6 / Math.pow(2, Math.max(1, map.getZoom() - 5))));
+              state.polygon = [
+                { lat: lat + span, lon: lon - span },
+                { lat: lat + span, lon: lon + span },
+                { lat: lat - span, lon: lon + span },
+                { lat: lat - span, lon: lon - span }
+              ];
+              renderSelectedPolygon(false);
+              notifyPolygon(state.polygon);
+            }
+          });
+        } catch (err) {
+          activateFallbackCanvas();
+        }
+      }
+
+      function applyBaseMap(mode) {
+        state.baseMap = mode || 'satellite';
+        if (!map) return;
+        currentTileLayers.forEach(function(tl) {
+          if (map.hasLayer(tl)) map.removeLayer(tl);
+        });
+        currentTileLayers = [];
+        if (state.baseMap === 'topo') {
+          baseTileLayers.topo.addTo(map);
+          currentTileLayers.push(baseTileLayers.topo);
+        } else if (state.baseMap === 'osm') {
+          baseTileLayers.osm.addTo(map);
+          currentTileLayers.push(baseTileLayers.osm);
+        } else {
+          baseTileLayers.satellite.addTo(map);
+          baseTileLayers.satelliteLabels.addTo(map);
+          currentTileLayers.push(baseTileLayers.satellite, baseTileLayers.satelliteLabels);
+        }
+      }
+
+      function renderGeology() {
+        if (state.useFallback) { drawFallbackCanvas(); return; }
+        if (!map) return;
+
+        layerGroups.belts.clearLayers();
+        layerGroups.alterations.clearLayers();
+        layerGroups.faults.clearLayers();
+        layerGroups.indices.clearLayers();
+
+        var beltColors = ['#eab308', '#14b8a6', '#f97316', '#a855f7', '#22c55e'];
+        if (state.layers.belts && state.geology.belts) {
+          state.geology.belts.forEach(function(b, idx) {
+            if (!b.polygon || b.polygon.length < 3) return;
+            var latlngs = b.polygon.map(function(p) { return [p.lat, p.lon]; });
+            var c = beltColors[idx % beltColors.length];
+            L.polygon(latlngs, {
+              color: c, weight: 1.5, opacity: 0.7, fillColor: c, fillOpacity: 0.14
+            }).bindPopup('<b>' + b.name + '</b><br/>' + (b.description || '')).addTo(layerGroups.belts);
+          });
+        }
+
+        if (state.layers.alterations && state.geology.alterations) {
+          state.geology.alterations.forEach(function(a) {
+            var color = a.type === 'PHYLLIC' ? '#facc15' :
+              a.type === 'ARGILLIC' ? '#fb923c' :
+              a.type === 'PROPYLITIC' ? '#2dd4bf' : '#f87171';
+            L.circle([a.lat, a.lon], {
+              radius: (a.radiusKm || 30) * 1000,
+              color: color,
+              weight: 1.5,
+              fillColor: color,
+              fillOpacity: 0.24
+            }).bindPopup('<b>' + a.name + '</b><br/>شدت آلتراسیون: ' + a.intensity + '%').addTo(layerGroups.alterations);
+          });
+        }
+
+        if (state.layers.faults && state.geology.faults) {
+          state.geology.faults.forEach(function(f) {
+            if (!f.points || f.points.length < 2) return;
+            var latlngs = f.points.map(function(p) { return [p.lat, p.lon]; });
+            L.polyline(latlngs, {
+              color: '#38bdf8', weight: 2.5, dashArray: '8, 6', opacity: 0.9
+            }).bindPopup('<b>' + f.name + '</b><br/>' + (f.faultType || '') + ' (' + (f.strike || '') + ')').addTo(layerGroups.faults);
+          });
+        }
+
+        if (state.layers.indices && state.geology.indices) {
+          state.geology.indices.forEach(function(m) {
+            L.circleMarker([m.lat, m.lon], {
+              radius: 6, color: '#0b1218', weight: 2, fillColor: '#fde047', fillOpacity: 1
+            }).bindPopup('<b>' + m.name + '</b><br/>ماده معدنی: ' + m.mineral + '<br/>وضعیت: ' + m.status).addTo(layerGroups.indices);
+          });
+        }
+      }
+
+      function renderCadastreAndGsi() {
+        if (state.useFallback) { drawFallbackCanvas(); return; }
+        if (!map) return;
+        layerGroups.cadastre.clearLayers();
+        if (!state.layers.cadastre) return;
+
+        (state.cadastreBlocks || []).forEach(function(blk) {
+          if (blk.polygon && blk.polygon.length >= 3) {
+            var latlngs = blk.polygon.map(function(p) { return [p.lat, p.lon]; });
+            L.polygon(latlngs, {
+              color: '#c084fc', weight: 2.2, fillColor: '#a855f7', fillOpacity: 0.25
+            }).bindPopup(
+              '<b>محدوده کاداستر: ' + (blk.title || blk.blockCode) + '</b><br/>کد: ' + (blk.blockCode || '-') +
+              '<br/>ماده معدنی: ' + (blk.mineral || '-') + '<br/>وضعیت: ' + (blk.status || '-')
+            ).addTo(layerGroups.cadastre);
+          } else if (blk.center) {
+            L.circleMarker([blk.center.lat, blk.center.lon], {
+              radius: 7, color: '#ffffff', weight: 2, fillColor: '#a855f7', fillOpacity: 0.95
+            }).bindPopup('<b>' + (blk.title || blk.blockCode) + '</b>').addTo(layerGroups.cadastre);
+          }
+        });
+
+        (state.gsiFeatures || []).forEach(function(feat) {
+          L.circleMarker([feat.lat, feat.lon], {
+            radius: 6, color: '#052e16', weight: 2, fillColor: '#34d399', fillOpacity: 0.95
+          }).bindPopup('<b>' + feat.name + '</b><br/>' + (feat.category || '') + '<br/>' + (feat.detail || '')).addTo(layerGroups.cadastre);
+        });
+      }
+
+      function renderSelectedPolygon(fitBounds) {
+        if (state.useFallback) { drawFallbackCanvas(); return; }
+        if (!map) return;
+        layerGroups.userPoly.clearLayers();
+        vertexMarkers = [];
+
+        var pts = state.polygon || [];
+        if (pts.length === 0) return;
+
+        var latlngs = pts.map(function(p) { return [p.lat, p.lon]; });
+        if (pts.length >= 3) {
+          userPolygonLayer = L.polygon(latlngs, {
+            color: '#facc15', weight: 3, fillColor: '#eab308', fillOpacity: 0.28
+          }).addTo(layerGroups.userPoly);
+        } else if (pts.length === 2) {
+          userPolylineLayer = L.polyline(latlngs, {
+            color: '#facc15', weight: 3
+          }).addTo(layerGroups.userPoly);
+        }
+
+        pts.forEach(function(p, idx) {
+          var marker = L.circleMarker([p.lat, p.lon], {
+            radius: 6, color: '#0b1218', weight: 2, fillColor: '#facc15', fillOpacity: 1
+          }).bindTooltip('نقطه ' + (idx + 1), { direction: 'top' }).addTo(layerGroups.userPoly);
+          vertexMarkers.push(marker);
+        });
+
+        if (fitBounds && pts.length >= 2) {
+          try {
+            map.fitBounds(L.latLngBounds(latlngs), { padding: [36, 36], maxZoom: 12 });
+          } catch (e) {}
+        }
+      }
+
+      // Offline HTML5 Canvas Backup Renderer (used ONLY if Leaflet CDN cannot load)
+      function activateFallbackCanvas() {
+        state.useFallback = true;
+        var mapEl = document.getElementById('map');
+        var canvas = document.getElementById('fallback-canvas');
+        if (mapEl) mapEl.style.display = 'none';
+        if (!canvas) return;
+        canvas.style.display = 'block';
+
+        canvas.addEventListener('click', function(ev) {
+          var rect = canvas.getBoundingClientRect();
+          var nx = (ev.clientX - rect.left) / Math.max(1, rect.width);
+          var ny = (ev.clientY - rect.top) / Math.max(1, rect.height);
+          var lon = 43.8 + nx * (63.6 - 43.8);
+          var lat = 40.0 - ny * (40.0 - 24.8);
+          if (state.drawMode === 'polygon') {
+            state.polygon.push({ lat: lat, lon: lon });
+            drawFallbackCanvas();
+            notifyPolygon(state.polygon);
+          } else if (state.drawMode === 'box') {
+            var span = 0.25;
+            state.polygon = [
+              { lat: lat + span, lon: lon - span },
+              { lat: lat + span, lon: lon + span },
+              { lat: lat - span, lon: lon + span },
+              { lat: lat - span, lon: lon - span }
+            ];
+            drawFallbackCanvas();
+            notifyPolygon(state.polygon);
+          }
+        });
+        drawFallbackCanvas();
+      }
+
+      function llToCanvas(lat, lon, w, h) {
+        return {
+          x: ((lon - 43.8) / (63.6 - 43.8)) * w,
+          y: (1 - (lat - 24.8) / (40.0 - 24.8)) * h
+        };
+      }
+
+      function drawFallbackCanvas() {
+        var canvas = document.getElementById('fallback-canvas');
+        if (!canvas) return;
+        var rect = canvas.getBoundingClientRect();
+        canvas.width = Math.max(300, rect.width);
+        canvas.height = Math.max(240, rect.height);
+        var ctx = canvas.getContext('2d');
+        var w = canvas.width, h = canvas.height;
+
+        ctx.fillStyle = '#0a131c';
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.lineWidth = 1;
+        for (var lon = 44; lon <= 63; lon += 2) {
+          var x = ((lon - 43.8) / (63.6 - 43.8)) * w;
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+        }
+        for (var lat = 25; lat <= 39; lat += 2) {
+          var y = (1 - (lat - 24.8) / (40.0 - 24.8)) * h;
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        }
+
+        if (state.layers.belts && state.geology.belts) {
+          state.geology.belts.forEach(function(b) {
+            if (!b.polygon || b.polygon.length < 3) return;
+            ctx.beginPath();
+            b.polygon.forEach(function(p, i) {
+              var pt = llToCanvas(p.lat, p.lon, w, h);
+              if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y);
+            });
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(234, 179, 8, 0.14)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(234, 179, 8, 0.4)';
+            ctx.stroke();
+          });
+        }
+
+        if (state.layers.faults && state.geology.faults) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          state.geology.faults.forEach(function(f) {
+            ctx.beginPath();
+            f.points.forEach(function(p, i) {
+              var pt = llToCanvas(p.lat, p.lon, w, h);
+              if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y);
+            });
+            ctx.stroke();
+          });
+        }
+
+        if (state.layers.indices && state.geology.indices) {
+          state.geology.indices.forEach(function(m) {
+            var pt = llToCanvas(m.lat, m.lon, w, h);
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+            ctx.fillStyle = '#fde047';
+            ctx.fill();
+          });
+        }
+
+        if (state.polygon && state.polygon.length > 0) {
+          ctx.beginPath();
+          state.polygon.forEach(function(p, i) {
+            var pt = llToCanvas(p.lat, p.lon, w, h);
+            if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y);
+          });
+          if (state.polygon.length >= 3) {
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(234, 179, 8, 0.28)';
+            ctx.fill();
+          }
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
+      }
+
+      // Public API called from Kotlin
+      window.zarkavMap = {
+        setBaseMap: function(mode) { applyBaseMap(mode); },
+        setDrawMode: function(mode) { state.drawMode = mode || 'polygon'; },
+        setLayersConfig: function(belts, alterations, faults, indices, cadastre) {
+          state.layers = { belts: !!belts, alterations: !!alterations, faults: !!faults, indices: !!indices, cadastre: !!cadastre };
+          renderGeology();
+          renderCadastreAndGsi();
+        },
+        setGeologyData: function(jsonStr) {
+          try { state.geology = JSON.parse(jsonStr); renderGeology(); } catch (e) {}
+        },
+        setCadastreData: function(blocksJson, gsiJson) {
+          try { state.cadastreBlocks = JSON.parse(blocksJson) || []; } catch (e) {}
+          try { state.gsiFeatures = JSON.parse(gsiJson) || []; } catch (e) {}
+          renderCadastreAndGsi();
+        },
+        setSelectedPolygon: function(jsonStr, fitBounds) {
+          try { state.polygon = JSON.parse(jsonStr) || []; renderSelectedPolygon(!!fitBounds); } catch (e) {}
+        },
+        zoomIn: function() { if (map) map.zoomIn(); },
+        zoomOut: function() { if (map) map.zoomOut(); },
+        resetView: function() { if (map) map.setView([32.42, 53.68], 5); }
+      };
+
+      function loadFallbackLeafletScript() {
+        var s = document.createElement('script');
+        s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+        s.onload = initLeaflet;
+        s.onerror = activateFallbackCanvas;
+        document.body.appendChild(s);
+      }
+
+      var primaryScript = document.createElement('script');
+      primaryScript.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+      primaryScript.onload = initLeaflet;
+      primaryScript.onerror = loadFallbackLeafletScript;
+      document.body.appendChild(primaryScript);
+    })();
+  </script>
+</body>
+</html>

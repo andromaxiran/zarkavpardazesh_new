@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.CadastreBlock
 import com.example.data.model.LatLon
 import com.example.data.model.TenderEvaluation
 import com.example.ui.BackendFeedState
@@ -88,7 +91,18 @@ fun TendersScreen(
     backendFeedState: BackendFeedState,
     backendUrl: String,
     mapCentroid: LatLon?,
+    cadastreBlocks: List<CadastreBlock>,
     onRefreshBackendFeed: () -> Unit,
+    onEvaluateTenderOffline: (
+        tenderCode: String,
+        title: String,
+        province: String,
+        targetMineral: String,
+        lat: Double,
+        lon: Double,
+        areaHectares: Double,
+        notes: String,
+    ) -> Unit,
     onEvaluateTender: (
         tenderCode: String,
         title: String,
@@ -123,27 +137,25 @@ fun TendersScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // Backend API Feed Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth(),
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val twoColumnInputs = maxWidth >= 480.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Backend API Feed Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -159,416 +171,489 @@ fun TendersScreen(
                             style = MaterialTheme.typography.titleSmall,
                         )
                     }
-                }
 
-                if (backendUrl.isBlank()) {
-                    Text(
-                        text = "برای دریافت خودکار آگهی‌های مزایده‌ای از سرور اختصاصی یا پروکسی ستاد خود، آدرس API را در تب تنظیمات وارد کنید. همچنین می‌توانید مشخصات هر محدوده را مستقیماً در فرم زیر ارزیابی کنید.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.testTag("configure_backend_button"),
-                    ) {
-                        Text("پیکربندی آدرس بک‌اند")
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    if (backendUrl.isBlank()) {
+                        Text(
+                            text = "برای دریافت آگهی‌های مزایده‌ای از سرور اختصاصی یا سرویس واسط خود، آدرس API را در تنظیمات وارد کنید. همچنین می‌توانید محدوده‌های کاداستر یا فرم زیر را ارزیابی کنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("configure_backend_button"),
+                        ) {
+                            Text("پیکربندی آدرس بک‌اند", maxLines = 1, softWrap = false)
+                        }
+                    } else {
                         Text(
                             text = backendUrl,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
                         FilledTonalButton(
                             onClick = onRefreshBackendFeed,
-                            modifier = Modifier.testTag("fetch_tenders_button"),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("fetch_tenders_button"),
                         ) {
-                            Text("دریافت آگهی‌ها")
+                            Text("دریافت آگهی‌ها از سرور", maxLines = 1, softWrap = false)
                         }
-                    }
 
-                    when (backendFeedState) {
-                        is BackendFeedState.Loading -> {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-                        is BackendFeedState.Error -> {
-                            Text(
+                        when (backendFeedState) {
+                            is BackendFeedState.Loading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            is BackendFeedState.Error -> Text(
                                 text = backendFeedState.message,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
-                        }
-                        is BackendFeedState.Loaded -> {
-                            if (backendFeedState.items.isEmpty()) {
-                                Text(
-                                    text = "هیچ محدوده‌ای از سرور دریافت نشد.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                backendFeedState.items.forEachIndexed { idx, feedItem ->
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        shape = MaterialTheme.shapes.medium,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(MaterialTheme.shapes.medium)
-                                            .clickable {
-                                                tenderCode = feedItem.tenderCode
-                                                title = feedItem.title
-                                                province = feedItem.province
-                                                targetMineral = feedItem.targetMineral
-                                                latText = String.format(java.util.Locale.US, "%.4f", feedItem.centerLat)
-                                                lonText = String.format(java.util.Locale.US, "%.4f", feedItem.centerLon)
-                                                areaText = String.format(java.util.Locale.US, "%.1f", feedItem.areaHectares)
-                                                notes = feedItem.notes
+                            is BackendFeedState.Loaded -> {
+                                if (backendFeedState.items.isEmpty()) {
+                                    Text(
+                                        text = "هیچ محدوده‌ای از سرور دریافت نشد.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    backendFeedState.items.forEachIndexed { idx, feedItem ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = MaterialTheme.shapes.medium,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(MaterialTheme.shapes.medium)
+                                                .clickable {
+                                                    tenderCode = feedItem.tenderCode
+                                                    title = feedItem.title
+                                                    province = feedItem.province
+                                                    targetMineral = feedItem.targetMineral
+                                                    latText = String.format(Locale.US, "%.4f", feedItem.centerLat)
+                                                    lonText = String.format(Locale.US, "%.4f", feedItem.centerLon)
+                                                    areaText = String.format(Locale.US, "%.1f", feedItem.areaHectares)
+                                                    notes = feedItem.notes
+                                                }
+                                                .testTag("backend_tender_item_$idx"),
+                                        ) {
+                                            Column(modifier = Modifier.padding(12.dp)) {
+                                                Text(
+                                                    text = "${feedItem.tenderCode} • ${feedItem.title}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(
+                                                    text = "${feedItem.province} | ${feedItem.targetMineral} | ${feedItem.areaHectares} هکتار",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
                                             }
-                                            .testTag("backend_tender_item_$idx"),
-                                    ) {
-                                        Column(modifier = Modifier.padding(12.dp)) {
-                                            Text(
-                                                text = "${feedItem.tenderCode} • ${feedItem.title}",
-                                                style = MaterialTheme.typography.titleSmall,
-                                            )
-                                            Text(
-                                                text = "${feedItem.province} | ${feedItem.targetMineral} | ${feedItem.areaHectares} هکتار",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
                                         }
                                     }
                                 }
                             }
+                            BackendFeedState.NotConfigured -> Unit
                         }
-                        BackendFeedState.NotConfigured -> Unit
+                    }
+
+                    if (cadastreBlocks.isNotEmpty()) {
+                        Text(
+                            text = "پلاک‌های کاداستر دریافت‌شده (${cadastreBlocks.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        cadastreBlocks.take(5).forEachIndexed { idx, blk ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable {
+                                        tenderCode = blk.blockCode
+                                        title = blk.title
+                                        province = blk.province
+                                        targetMineral = blk.mineral
+                                        latText = String.format(Locale.US, "%.4f", blk.center.lat)
+                                        lonText = String.format(Locale.US, "%.4f", blk.center.lon)
+                                        areaText = String.format(Locale.US, "%.1f", blk.areaHectares.coerceAtLeast(10.0))
+                                        notes = "انتخاب‌شده از لایه کاداستر (${blk.status})"
+                                    }
+                                    .testTag("cadastre_import_item_$idx"),
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text("${blk.blockCode} • ${blk.title}", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = "${blk.mineral} | ${blk.status}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // Manual / Semi-Automated Tender Evaluation Form
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Tender Evaluation Form (adaptive single-column on compact phones so NO labels squish!)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "بررسی هوشمند محدوده مزایده‌ای",
+                        text = "بررسی فنی محدوده مزایده‌ای",
                         style = MaterialTheme.typography.titleMedium,
                     )
+
                     if (mapCentroid != null) {
                         OutlinedButton(
                             onClick = {
-                                latText = String.format(java.util.Locale.US, "%.4f", mapCentroid.lat)
-                                lonText = String.format(java.util.Locale.US, "%.4f", mapCentroid.lon)
+                                latText = String.format(Locale.US, "%.4f", mapCentroid.lat)
+                                lonText = String.format(Locale.US, "%.4f", mapCentroid.lon)
                             },
-                            modifier = Modifier.testTag("use_map_coords_button"),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("use_map_coords_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.MyLocation,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(18.dp),
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("از نقشه")
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("دریافت مختصات از مرکز محدوده نقشه", maxLines = 1, softWrap = false)
                         }
                     }
-                }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = tenderCode,
-                        onValueChange = { tenderCode = it },
-                        label = { Text("شماره آگهی") },
-                        placeholder = { Text("مثلاً 1405-8821") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tender_code_input"),
-                    )
-                    OutlinedTextField(
-                        value = province,
-                        onValueChange = { province = it },
-                        label = { Text("استان") },
-                        placeholder = { Text("مثلاً کرمان") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tender_province_input"),
-                    )
-                }
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("عنوان محدوده مزایده‌ای") },
-                    placeholder = { Text("مثلاً بلوک اکتشافی مس شرق رفسنجان") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tender_title_input"),
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = targetMineral,
-                        onValueChange = { targetMineral = it },
-                        label = { Text("ماده معدنی") },
-                        placeholder = { Text("مس / طلا") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tender_mineral_input"),
-                    )
-                    OutlinedTextField(
-                        value = areaText,
-                        onValueChange = { areaText = it },
-                        label = { Text("مساحت (هکتار)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tender_area_input"),
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = latText,
-                        onValueChange = { latText = it },
-                        label = { Text("عرض جغرافیایی") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tender_lat_input"),
-                    )
-                    OutlinedTextField(
-                        value = lonText,
-                        onValueChange = { lonText = it },
-                        label = { Text("طول جغرافیایی") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("tender_lon_input"),
-                    )
-                }
-
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("شرح آگهی یا شرایط مزایده (اختیاری)") },
-                    minLines = 2,
-                    maxLines = 3,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tender_notes_input"),
-                )
-
-                Button(
-                    onClick = {
-                        val lat = latText.toAsciiDoubleOrNull() ?: 32.0
-                        val lon = lonText.toAsciiDoubleOrNull() ?: 54.0
-                        val area = areaText.toAsciiDoubleOrNull() ?: 450.0
-                        onEvaluateTender(
-                            tenderCode,
-                            title,
-                            province,
-                            targetMineral,
-                            lat,
-                            lon,
-                            area,
-                            notes,
-                        )
-                    },
-                    enabled = tenderAiState !is TenderAiState.Evaluating,
-                    contentPadding = PaddingValues(vertical = 14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("evaluate_tender_button"),
-                ) {
-                    if (tenderAiState is TenderAiState.Evaluating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("در حال ارزیابی فنی محدوده...")
+                    if (twoColumnInputs) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = tenderCode,
+                                onValueChange = { tenderCode = it },
+                                label = { Text("شماره آگهی") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("tender_code_input"),
+                            )
+                            OutlinedTextField(
+                                value = province,
+                                onValueChange = { province = it },
+                                label = { Text("استان") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("tender_province_input"),
+                            )
+                        }
                     } else {
+                        OutlinedTextField(
+                            value = tenderCode,
+                            onValueChange = { tenderCode = it },
+                            label = { Text("شماره آگهی") },
+                            placeholder = { Text("مثلاً 1405-8821") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("tender_code_input"),
+                        )
+                        OutlinedTextField(
+                            value = province,
+                            onValueChange = { province = it },
+                            label = { Text("استان") },
+                            placeholder = { Text("مثلاً کرمان") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("tender_province_input"),
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("عنوان محدوده مزایده‌ای") },
+                        placeholder = { Text("مثلاً بلوک اکتشافی مس شرق رفسنجان") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("tender_title_input"),
+                    )
+
+                    if (twoColumnInputs) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = targetMineral,
+                                onValueChange = { targetMineral = it },
+                                label = { Text("ماده معدنی") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("tender_mineral_input"),
+                            )
+                            OutlinedTextField(
+                                value = areaText,
+                                onValueChange = { areaText = it },
+                                label = { Text("مساحت (هکتار)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("tender_area_input"),
+                            )
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = targetMineral,
+                            onValueChange = { targetMineral = it },
+                            label = { Text("ماده معدنی هدف") },
+                            placeholder = { Text("مس / طلا / سنگ‌آهن") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("tender_mineral_input"),
+                        )
+                        OutlinedTextField(
+                            value = areaText,
+                            onValueChange = { areaText = it },
+                            label = { Text("مساحت (هکتار)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("tender_area_input"),
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = latText,
+                            onValueChange = { latText = it },
+                            label = { Text("عرض (Lat)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("tender_lat_input"),
+                        )
+                        OutlinedTextField(
+                            value = lonText,
+                            onValueChange = { lonText = it },
+                            label = { Text("طول (Lon)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("tender_lon_input"),
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("شرح آگهی یا شرایط مزایده (اختیاری)") },
+                        minLines = 2,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth().testTag("tender_notes_input"),
+                    )
+
+                    Button(
+                        onClick = {
+                            onEvaluateTenderOffline(
+                                tenderCode,
+                                title,
+                                province,
+                                targetMineral,
+                                latText.toAsciiDoubleOrNull() ?: 32.0,
+                                lonText.toAsciiDoubleOrNull() ?: 54.0,
+                                areaText.toAsciiDoubleOrNull() ?: 450.0,
+                                notes,
+                            )
+                        },
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("evaluate_tender_offline_button"),
+                    ) {
                         Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
+                            imageVector = Icons.Filled.Bolt,
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("ارزیابی هوشمند زمین‌شناسی و ریسک مزایده")
-                    }
-                }
-
-                if (tenderAiState is TenderAiState.Error) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
                         Text(
-                            text = tenderAiState.message,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(12.dp),
+                            text = "ارزیابی سریع بومی و امتیاز مزایده",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+
+                    FilledTonalButton(
+                        onClick = {
+                            onEvaluateTender(
+                                tenderCode,
+                                title,
+                                province,
+                                targetMineral,
+                                latText.toAsciiDoubleOrNull() ?: 32.0,
+                                lonText.toAsciiDoubleOrNull() ?: 54.0,
+                                areaText.toAsciiDoubleOrNull() ?: 450.0,
+                                notes,
+                            )
+                        },
+                        enabled = tenderAiState !is TenderAiState.Evaluating,
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("evaluate_tender_button"),
+                    ) {
+                        if (tenderAiState is TenderAiState.Evaluating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("در حال ارزیابی ابری...", maxLines = 1, softWrap = false)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "تحلیل پیشرفته هوش مصنوعی (آنلاین)",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (tenderAiState is TenderAiState.Error) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = tenderAiState.message,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
                 }
             }
-        }
 
-        // Saved Tender Evaluations
-        Text(
-            text = "محدوده‌های مزایده‌ای ارزیابی‌شده",
-            style = MaterialTheme.typography.titleMedium,
-        )
+            Text(
+                text = "محدوده‌های مزایده‌ای ارزیابی‌شده",
+                style = MaterialTheme.typography.titleMedium,
+            )
 
-        when (tendersState) {
-            is CloudUiState.Loading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
+            when (tendersState) {
+                is CloudUiState.Loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { CircularProgressIndicator() }
                 }
-            }
 
-            is CloudUiState.Error -> {
-                Text(
+                is CloudUiState.Error -> Text(
                     text = tendersState.message,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-            }
 
-            is CloudUiState.Success -> {
-                if (tendersState.data.isEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Gavel,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = "هنوز محدوده مزایده‌ای ارزیابی نشده است.",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                } else {
-                    tendersState.data.forEach { item ->
+                is CloudUiState.Success -> {
+                    if (tendersState.data.isEmpty()) {
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            shape = MaterialTheme.shapes.large,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.large)
-                                .clickable { selectedDetail = item }
-                                .testTag("tender_card_${item.id}"),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                Icon(Icons.Filled.Gavel, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Text("هنوز محدوده مزایده‌ای ارزیابی نشده است.", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    } else {
+                        tendersState.data.forEach { item ->
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                shape = MaterialTheme.shapes.large,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.large)
+                                    .clickable { selectedDetail = item }
+                                    .testTag("tender_card_${item.id}"),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "آگهی ${item.tenderCode} • ${item.province} • ${item.targetMineral}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        shape = RoundedCornerShape(10.dp),
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = "${item.feasibilityScore}/100",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${"%.1f".format(item.areaHectares)} هکتار",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Row {
-                                        IconButton(
-                                            onClick = { onExportTenderPdf(item) },
-                                            modifier = Modifier.testTag("tender_pdf_${item.id}"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.PictureAsPdf,
-                                                contentDescription = "خروجی PDF مزایده",
-                                                tint = MaterialTheme.colorScheme.primary,
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "آگهی ${item.tenderCode} • ${item.province} • ${item.targetMineral}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        IconButton(
-                                            onClick = {
-                                                if (item.id.isNotBlank()) onDeleteTender(item.id)
-                                            },
-                                            modifier = Modifier.testTag("delete_tender_${item.id}"),
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            shape = RoundedCornerShape(10.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.DeleteOutline,
-                                                contentDescription = "حذف ارزیابی مزایده",
-                                                tint = MaterialTheme.colorScheme.error,
+                                            Text(
+                                                text = "${item.feasibilityScore}/100",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                             )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "${String.format(Locale.US, "%.1f", item.areaHectares)} هکتار",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                        Row {
+                                            IconButton(
+                                                onClick = { onExportTenderPdf(item) },
+                                                modifier = Modifier.testTag("tender_pdf_${item.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.PictureAsPdf,
+                                                    contentDescription = "خروجی PDF مزایده",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { if (item.id.isNotBlank()) onDeleteTender(item.id) },
+                                                modifier = Modifier.testTag("delete_tender_${item.id}"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.DeleteOutline,
+                                                    contentDescription = "حذف ارزیابی مزایده",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -577,14 +662,14 @@ fun TendersScreen(
                     }
                 }
             }
-        }
 
-        Text(
-            text = stringResource(R.string.disclaimer_independent),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 12.dp),
-        )
+            Text(
+                text = stringResource(R.string.disclaimer_independent),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
     }
 
     val modalEvaluation = (tenderAiState as? TenderAiState.Completed)?.evaluation ?: selectedDetail
@@ -661,6 +746,8 @@ private fun TenderResultSheetContent(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 LinearProgressIndicator(
@@ -681,7 +768,8 @@ private fun TenderResultSheetContent(
             onClick = onExportPdf,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 16.dp)
+                .height(48.dp)
+                .padding(bottom = 8.dp)
                 .testTag("export_tender_pdf_button"),
         ) {
             Icon(
@@ -690,7 +778,7 @@ private fun TenderResultSheetContent(
                 modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("دریافت گزارش PDF مزایده")
+            Text("دریافت گزارش PDF مزایده", maxLines = 1, softWrap = false)
         }
     }
 }

@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -256,16 +257,20 @@ private fun ZarkavMainShell(
 
     var activeTab by rememberSaveable { mutableStateOf(ZarkavTab.MAP) }
 
+    val baseMapStyle by viewModel.baseMapStyle.collectAsStateWithLifecycle()
     val selectedPolygon by viewModel.selectedPolygon.collectAsStateWithLifecycle()
     val layerConfig by viewModel.layerConfig.collectAsStateWithLifecycle()
     val regionContext by viewModel.regionContext.collectAsStateWithLifecycle()
     val explorationAiState by viewModel.explorationAiState.collectAsStateWithLifecycle()
+    val geoPortalState by viewModel.geoPortalState.collectAsStateWithLifecycle()
     val reportsState by viewModel.reportsState.collectAsStateWithLifecycle()
     val tendersState by viewModel.tendersState.collectAsStateWithLifecycle()
     val tenderAiState by viewModel.tenderAiState.collectAsStateWithLifecycle()
     val backendFeedState by viewModel.backendFeedState.collectAsStateWithLifecycle()
     val backendUrl by viewModel.backendUrl.collectAsStateWithLifecycle()
     val backendToken by viewModel.backendToken.collectAsStateWithLifecycle()
+    val cadastreUrl by viewModel.cadastreUrl.collectAsStateWithLifecycle()
+    val gsiUrl by viewModel.gsiUrl.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
     LaunchedEffect(snackbarMessage) {
@@ -310,7 +315,14 @@ private fun ZarkavMainShell(
                                         contentDescription = stringResource(tab.titleRes),
                                     )
                                 },
-                                label = { Text(stringResource(tab.titleRes), maxLines = 1) },
+                                label = {
+                                    Text(
+                                        text = stringResource(tab.titleRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                                 modifier = Modifier.testTag(tab.tag),
                             )
                         }
@@ -346,19 +358,24 @@ private fun ZarkavMainShell(
                 Box(modifier = Modifier.weight(1f)) {
                     when (activeTab) {
                         ZarkavTab.MAP -> ExplorationMapScreen(
+                            baseMapStyle = baseMapStyle,
                             selectedPolygon = selectedPolygon,
                             layerConfig = layerConfig,
                             regionContext = regionContext,
                             aiState = explorationAiState,
+                            geoPortalState = geoPortalState,
+                            onChangeBaseMap = viewModel::setBaseMapStyle,
                             onToggleBelts = viewModel::toggleBelts,
                             onToggleAlterations = viewModel::toggleAlterations,
                             onToggleFaults = viewModel::toggleFaults,
                             onToggleIndices = viewModel::toggleIndices,
-                            onAddVertex = viewModel::addPolygonVertex,
-                            onCreateBox = viewModel::createBoxAroundPoint,
+                            onToggleCadastre = viewModel::toggleCadastre,
+                            onReplacePolygon = viewModel::replacePolygon,
                             onSelectPreset = viewModel::selectPresetRegion,
                             onUndoVertex = viewModel::undoLastVertex,
                             onClearPolygon = viewModel::clearPolygon,
+                            onQueryGeoPortals = viewModel::queryGeoPortalsForSelectedPolygon,
+                            onAnalyzeOffline = viewModel::analyzeSelectedRegionOffline,
                             onAnalyzeRegion = viewModel::analyzeSelectedRegion,
                             onDismissAiResult = viewModel::dismissExplorationAiResult,
                             onExportPdf = { report ->
@@ -396,7 +413,9 @@ private fun ZarkavMainShell(
                             backendFeedState = backendFeedState,
                             backendUrl = backendUrl,
                             mapCentroid = regionContext?.center,
+                            cadastreBlocks = (geoPortalState as? com.example.ui.GeoPortalState.Loaded)?.result?.cadastreBlocks.orEmpty(),
                             onRefreshBackendFeed = { viewModel.fetchTendersFromBackend() },
+                            onEvaluateTenderOffline = viewModel::evaluateTenderOffline,
                             onEvaluateTender = viewModel::evaluateTender,
                             onDismissAiResult = viewModel::dismissTenderAiResult,
                             onDeleteTender = viewModel::deleteTenderEvaluation,
@@ -420,8 +439,11 @@ private fun ZarkavMainShell(
                             userName = user?.displayName,
                             backendUrl = backendUrl,
                             backendToken = backendToken,
+                            cadastreUrl = cadastreUrl,
+                            gsiUrl = gsiUrl,
                             isDarkMode = useDarkTheme,
                             onSaveBackendConfig = viewModel::saveBackendConfig,
+                            onSaveGeoPortalConfig = viewModel::saveGeoPortalConfig,
                             onToggleDarkMode = viewModel::toggleDarkFieldMode,
                             onSignOut = {
                                 signOut(

@@ -6,15 +6,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.geology.IranGeologyCatalog
+import com.example.data.geology.LocalMineralProspectivityEngine
 import com.example.data.local.ZarkavLocalGuestStore
+import com.example.data.model.BaseMapStyle
 import com.example.data.model.ExplorationReport
 import com.example.data.model.TenderEvaluation
 import com.example.data.prefs.SettingsRepository
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import com.example.data.remote.IranGeoPortalClient
 import com.example.ui.BackendFeedState
 import com.example.ui.CloudUiState
 import com.example.ui.ExplorationAiState
+import com.example.ui.GeoPortalState
 import com.example.ui.MapLayerConfig
 import com.example.ui.TenderAiState
 import com.example.ui.screens.AuthScreen
@@ -23,6 +25,9 @@ import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TendersScreen
 import com.example.ui.theme.ZarkavTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -79,19 +84,24 @@ class ZarkavStartupTest {
         composeRule.setContent {
             ZarkavTheme(darkTheme = true) {
                 ExplorationMapScreen(
+                    baseMapStyle = BaseMapStyle.SATELLITE,
                     selectedPolygon = preset,
                     layerConfig = MapLayerConfig(),
                     regionContext = summary,
                     aiState = ExplorationAiState.Idle,
+                    geoPortalState = GeoPortalState.Idle,
+                    onChangeBaseMap = {},
                     onToggleBelts = {},
                     onToggleAlterations = {},
                     onToggleFaults = {},
                     onToggleIndices = {},
-                    onAddVertex = {},
-                    onCreateBox = {},
+                    onToggleCadastre = {},
+                    onReplacePolygon = {},
                     onSelectPreset = {},
                     onUndoVertex = {},
                     onClearPolygon = {},
+                    onQueryGeoPortals = {},
+                    onAnalyzeOffline = {},
                     onAnalyzeRegion = {},
                     onDismissAiResult = {},
                     onExportPdf = {},
@@ -102,7 +112,7 @@ class ZarkavStartupTest {
     }
 
     @Test
-    fun `reports tenders and settings compose cleanly`() {
+    fun `reports screen composes cleanly`() {
         composeRule.setContent {
             ZarkavTheme(darkTheme = false) {
                 ReportsScreen(
@@ -146,7 +156,9 @@ class ZarkavStartupTest {
                     backendFeedState = BackendFeedState.NotConfigured,
                     backendUrl = "",
                     mapCentroid = null,
+                    cadastreBlocks = emptyList(),
                     onRefreshBackendFeed = {},
+                    onEvaluateTenderOffline = { _, _, _, _, _, _, _, _ -> },
                     onEvaluateTender = { _, _, _, _, _, _, _, _ -> },
                     onDismissAiResult = {},
                     onDeleteTender = {},
@@ -168,8 +180,11 @@ class ZarkavStartupTest {
                     userName = null,
                     backendUrl = "",
                     backendToken = "",
+                    cadastreUrl = "",
+                    gsiUrl = "",
                     isDarkMode = true,
                     onSaveBackendConfig = { _, _ -> },
+                    onSaveGeoPortalConfig = { _, _ -> },
                     onToggleDarkMode = {},
                     onSignOut = {},
                     onExitGuestMode = {},
@@ -196,13 +211,77 @@ class ZarkavStartupTest {
     }
 
     @Test
-    fun `settings repository persists guest mode preference`() = runBlocking {
+    fun `offline prospectivity engine scores mineral region and tender`() {
+        val poly = IranGeologyCatalog.presetRegions.first().second
+        val summary = IranGeologyCatalog.summarizeRegionContext(poly)
+        val report = LocalMineralProspectivityEngine.evaluateExplorationRegion(
+            userId = "guest",
+            title = "رفسنجان",
+            polygon = poly,
+            summary = summary,
+        )
+        assertTrue(report.mineralPotentialScore in 50..97)
+        assertTrue(report.geologySummary.isNotBlank())
+
+        val tender = LocalMineralProspectivityEngine.evaluateTenderZone(
+            userId = "guest",
+            tenderCode = "1405-1",
+            title = "مزایده مس سرچشمه",
+            province = "کرمان",
+            targetMineral = "مس",
+            lat = 29.97,
+            lon = 55.87,
+            areaHectares = 500.0,
+            notes = "",
+            summary = summary,
+        )
+        assertTrue(tender.feasibilityScore in 50..98)
+    }
+
+    @Test
+    fun `geo portal client parses geojson cadastre and gsi responses`() {
+        val client = IranGeoPortalClient()
+        val cadastreJson = """
+            {
+              "type": "FeatureCollection",
+              "features": [
+                {
+                  "type": "Feature",
+                  "properties": { "blockCode": "CAD-401", "title": "محدوده مس غرب", "province": "کرمان", "mineral": "مس", "status": "مزایده‌ای" },
+                  "geometry": { "type": "Polygon", "coordinates": [[[55.4, 29.8], [55.6, 29.8], [55.6, 30.0], [55.4, 30.0], [55.4, 29.8]]] }
+                }
+              ]
+            }
+        """.trimIndent()
+        val blocks = client.parseCadastreJson(cadastreJson)
+        assertEquals(1, blocks.size)
+        assertEquals("CAD-401", blocks.first().blockCode)
+        assertEquals(5, blocks.first().polygon.size)
+
+        val gsiJson = """
+            {
+              "features": [
+                {
+                  "attributes": { "NAME": "آلتراسیون فیلیک", "UNIT_CODE": "Eoc-v", "LITHOLOGY": "آندزیت دگرسان" },
+                  "geometry": { "x": 55.8, "y": 29.95 }
+                }
+              ]
+            }
+        """.trimIndent()
+        val gsi = client.parseGsiJson(gsiJson)
+        assertEquals(1, gsi.size)
+        assertEquals("آلتراسیون فیلیک", gsi.first().name)
+    }
+
+    @Test
+    fun `settings repository persists guest mode and geoportal endpoints`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = SettingsRepository(context)
         repo.setGuestModePreferred(true)
         assertTrue(repo.guestModePreferred.first())
-        repo.setGuestModePreferred(false)
-        assertTrue(!repo.guestModePreferred.first())
+        repo.saveGeoPortalConfig("https://example.com/cadastre", "https://example.com/gsi")
+        assertEquals("https://example.com/cadastre", repo.cadastreEndpointUrl.first())
+        assertEquals("https://example.com/gsi", repo.gsiEndpointUrl.first())
     }
 
     @Test

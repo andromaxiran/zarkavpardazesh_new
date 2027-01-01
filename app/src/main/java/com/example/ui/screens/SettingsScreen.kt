@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Api
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
@@ -51,8 +53,11 @@ fun SettingsScreen(
     userName: String?,
     backendUrl: String,
     backendToken: String,
+    cadastreUrl: String,
+    gsiUrl: String,
     isDarkMode: Boolean,
     onSaveBackendConfig: (url: String, token: String) -> Unit,
+    onSaveGeoPortalConfig: (cadastreUrl: String, gsiUrl: String) -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
     onSignOut: () -> Unit,
     onExitGuestMode: () -> Unit,
@@ -62,11 +67,18 @@ fun SettingsScreen(
     val hasGms = remember(context) { isGooglePlayServicesAvailable(context) }
     var urlInput by remember { mutableStateOf(backendUrl) }
     var tokenInput by remember { mutableStateOf(backendToken) }
+    var cadastreInput by remember { mutableStateOf(cadastreUrl) }
+    var gsiInput by remember { mutableStateOf(gsiUrl) }
     var authError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(backendUrl, backendToken) {
         urlInput = backendUrl
         tokenInput = backendToken
+    }
+
+    LaunchedEffect(cadastreUrl, gsiUrl) {
+        cadastreInput = cadastreUrl
+        gsiInput = gsiUrl
     }
 
     Column(
@@ -143,7 +155,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                text = "سرویس‌های گوگل روی این دستگاه نصب/فعال نیست؛ تمام تحلیل‌ها، نقشه و خروجی PDF در حالت مهمان به‌صورت کامل کار می‌کنند.",
+                                text = "سرویس‌های گوگل روی این دستگاه نصب/فعال نیست؛ تمام تحلیل‌ها، نقشه ماهواره‌ای و خروجی PDF در حالت مهمان به‌صورت کامل کار می‌کنند.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(10.dp),
@@ -154,9 +166,10 @@ fun SettingsScreen(
                         onClick = onExitGuestMode,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(48.dp)
                             .testTag("exit_guest_button"),
                     ) {
-                        Text("بازگشت به صفحه ورود")
+                        Text("بازگشت به صفحه ورود", maxLines = 1, softWrap = false)
                     }
                 } else {
                     OutlinedButton(
@@ -166,6 +179,7 @@ fun SettingsScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(48.dp)
                             .testTag("sign_out_button"),
                     ) {
                         Icon(
@@ -174,13 +188,82 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.sign_out))
+                        Text(stringResource(R.string.sign_out), maxLines = 1, softWrap = false)
                     }
                 }
             }
         }
 
-        // Custom Backend / Proxy API Settings
+        // Cadastre & GSI Geo-Portal Settings
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Layers,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "اتصال کاداستر و پایگاه زمین‌شناسی (GIS)",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+
+                Text(
+                    text = "آدرس سرویس ArcGIS REST یا GeoJSON کاداستر و سازمان زمین‌شناسی (یا سرور پروکسی شخصی) را وارد کنید تا محدوده‌ها و اندیس‌ها بر اساس مختصات روی نقشه ماهواره‌ای ترسیم شوند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                OutlinedTextField(
+                    value = cadastreInput,
+                    onValueChange = { cadastreInput = it },
+                    label = { Text("آدرس سرویس کاداستر (GeoJSON / MapServer)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cadastre_url_input"),
+                )
+
+                OutlinedTextField(
+                    value = gsiInput,
+                    onValueChange = { gsiInput = it },
+                    label = { Text("آدرس سرویس سازمان زمین‌شناسی (GSI / NGDIR)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gsi_url_input"),
+                )
+
+                Button(
+                    onClick = { onSaveGeoPortalConfig(cadastreInput, gsiInput) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("save_geoportal_config_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Save,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("ذخیره تنظیمات GIS کاداستر و GSI", maxLines = 1, softWrap = false)
+                }
+            }
+        }
+
+        // Custom Tenders Backend API Settings
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = MaterialTheme.shapes.large,
@@ -200,13 +283,13 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.secondary,
                     )
                     Text(
-                        text = "اتصال به سرور بک‌اند مزایدات (API)",
+                        text = "اتصال به سرور بک‌اند مزایدات (ستاد)",
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
 
                 Text(
-                    text = "اگر بک‌اند یا سرویس واسط دریافت آگهی‌های مزایده‌ای را روی سرور خود راه‌اندازی کرده‌اید، آدرس JSON Endpoint آن را اینجا وارد کنید تا اپلیکیشن زرکاو مستقیماً به آن متصل شود.",
+                    text = "آدرس JSON Endpoint سرور یا ربات استخراج آگهی‌های مزایده‌ای خود را اینجا ثبت کنید.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -214,7 +297,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
-                    label = { Text("آدرس Endpoint (مثلاً https://api.zarkav.ir/tenders)") },
+                    label = { Text("آدرس Endpoint مزایدات") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -224,30 +307,18 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = tokenInput,
                     onValueChange = { tokenInput = it },
-                    label = { Text("توکن احراز هویت Bearer (اختیاری)") },
+                    label = { Text("توکن Bearer (اختیاری)") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("backend_token_input"),
                 )
 
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "ساختار JSON مورد انتظار:\n[{\"tenderCode\":\"1405-1\",\"title\":\"...\",\"province\":\"کرمان\",\"targetMineral\":\"مس\",\"centerLat\":29.97,\"centerLon\":55.87,\"areaHectares\":450}]",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(10.dp),
-                    )
-                }
-
                 Button(
                     onClick = { onSaveBackendConfig(urlInput, tokenInput) },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(48.dp)
                         .testTag("save_backend_config_button"),
                 ) {
                     Icon(
@@ -256,7 +327,7 @@ fun SettingsScreen(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("ذخیره و تست اتصال بک‌اند")
+                    Text("ذخیره و تست اتصال مزایدات", maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -277,6 +348,7 @@ fun SettingsScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Icon(
                         imageVector = Icons.Filled.DarkMode,
@@ -284,9 +356,9 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Column {
-                        Text("حالت شب میدانی (Dark Field Mode)", style = MaterialTheme.typography.titleSmall)
+                        Text("حالت شب میدانی", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "نمایش با کنتراست بالا برای تحلیل نقشه‌های GIS",
+                            "نمایش با کنتراست بالا برای تحلیل نقشه",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

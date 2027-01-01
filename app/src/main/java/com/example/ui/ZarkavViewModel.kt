@@ -5,13 +5,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.ZarkavAiService
 import com.example.data.geology.IranGeologyCatalog
+import com.example.data.geology.LocalMineralProspectivityEngine
 import com.example.data.local.ZarkavLocalGuestStore
+import com.example.data.model.BaseMapStyle
 import com.example.data.model.ExplorationReport
+import com.example.data.model.GeoPortalQueryResult
 import com.example.data.model.LatLon
 import com.example.data.model.RegionContextSummary
 import com.example.data.model.TenderEvaluation
 import com.example.data.model.TenderStatus
 import com.example.data.prefs.SettingsRepository
+import com.example.data.remote.IranGeoPortalClient
 import com.example.data.remote.TenderBackendClient
 import com.example.data.repository.ZarkavFirestoreRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -56,11 +60,18 @@ sealed interface BackendFeedState {
     data class Error(val message: String) : BackendFeedState
 }
 
+sealed interface GeoPortalState {
+    data object Idle : GeoPortalState
+    data object Loading : GeoPortalState
+    data class Loaded(val result: GeoPortalQueryResult) : GeoPortalState
+}
+
 data class MapLayerConfig(
     val showBelts: Boolean = true,
     val showAlterations: Boolean = true,
     val showFaults: Boolean = true,
     val showIndices: Boolean = true,
+    val showCadastre: Boolean = true,
 )
 
 class ZarkavViewModel(
@@ -69,6 +80,7 @@ class ZarkavViewModel(
     private val aiService: ZarkavAiService,
     private val settingsRepository: SettingsRepository,
     private val tenderBackendClient: TenderBackendClient,
+    private val geoPortalClient: IranGeoPortalClient = IranGeoPortalClient(),
     val currentUserId: String?,
 ) : ViewModel() {
 
@@ -128,8 +140,17 @@ class ZarkavViewModel(
     val backendToken: StateFlow<String> = settingsRepository.backendApiToken
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
 
+    val cadastreUrl: StateFlow<String> = settingsRepository.cadastreEndpointUrl
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
+
+    val gsiUrl: StateFlow<String> = settingsRepository.gsiEndpointUrl
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
+
     val darkFieldMode: StateFlow<Boolean?> = settingsRepository.darkFieldMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    private val _baseMapStyle = MutableStateFlow(BaseMapStyle.SATELLITE)
+    val baseMapStyle: StateFlow<BaseMapStyle> = _baseMapStyle.asStateFlow()
 
     private val _layerConfig = MutableStateFlow(MapLayerConfig())
     val layerConfig: StateFlow<MapLayerConfig> = _layerConfig.asStateFlow()
@@ -160,11 +181,18 @@ class ZarkavViewModel(
     private val _backendFeedState = MutableStateFlow<BackendFeedState>(BackendFeedState.NotConfigured)
     val backendFeedState: StateFlow<BackendFeedState> = _backendFeedState.asStateFlow()
 
+    private val _geoPortalState = MutableStateFlow<GeoPortalState>(GeoPortalState.Idle)
+    val geoPortalState: StateFlow<GeoPortalState> = _geoPortalState.asStateFlow()
+
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
     fun consumeSnackbar() {
         _snackbarMessage.value = null
+    }
+
+    fun setBaseMapStyle(style: BaseMapStyle) {
+        _baseMapStyle.value = style
     }
 
     fun toggleBelts() {
@@ -183,12 +211,25 @@ class ZarkavViewModel(
         _layerConfig.value = _layerConfig.value.copy(showIndices = !_layerConfig.value.showIndices)
     }
 
+    fun toggleCadastre() {
+        _layerConfig.value = _layerConfig.value.copy(showCadastre = !_layerConfig.value.showCadastre)
+    }
+
     fun addPolygonVertex(point: LatLon) {
         val clamped = LatLon(
             lat = point.lat.coerceIn(IranGeologyCatalog.MIN_LAT, IranGeologyCatalog.MAX_LAT),
             lon = point.lon.coerceIn(IranGeologyCatalog.MIN_LON, IranGeologyCatalog.MAX_LON),
         )
         _selectedPolygon.value = _selectedPolygon.value + clamped
+    }
+
+    fun replacePolygon(points: List<LatLon>) {
+        _selectedPolygon.value = points.map { point ->
+            LatLon(
+                lat = point.lat.coerceIn(IranGeologyCatalog.MIN_LAT, IranGeologyCatalog.MAX_LAT),
+                lon = point.lon.coerceIn(IranGeologyCatalog.MIN_LON, IranGeologyCatalog.MAX_LON),
+            )
+        }
     }
 
     fun createBoxAroundPoint(center: LatLon, halfSpanDeg: Double = 0.25) {
@@ -223,6 +264,58 @@ class ZarkavViewModel(
 
     fun dismissTenderAiResult() {
         _tenderAiState.value = TenderAiState.Idle
+    }
+
+    fun queryGeoPortalsForSelectedPolygon() {
+        val polygon = _selectedPolygon.value
+        if (polygon.size < 3) {
+            _snackbarMessage.value = "ابتدا محدوده‌ای با حداقل ۳ نقطه روی نقشه مشخص کنید."
+            return
+        }
+        viewModelScope.launch {
+            _geoPortalState.value = GeoPortalState.Loading
+            val res = geoPortalClient.queryRegionPortals(
+                polygon = polygon,
+                cadastreEndpoint = cadastreUrl.value,
+                gsiEndpoint = gsiUrl.value,
+                bearerToken = backendToken.value,
+            )
+            _geoPortalState.value = GeoPortalState.Loaded(res)
+            val total = res.cadastreBlocks.size + res.gsiFeatures.size
+            _snackbarMessage.value = if (total > 0) {
+                "$total عارضه و محدوده کاداستر روی نقشه بارگذاری شد."
+            } else {
+                res.cadastreStatusMessage.ifBlank { res.gsiStatusMessage }
+            }
+        }
+    }
+
+    /**
+     * Lightweight, instant on-device mineral prospectivity engine (works offline without cloud AI).
+     */
+    fun analyzeSelectedRegionOffline(regionTitle: String) {
+        val polygon = _selectedPolygon.value
+        if (polygon.size < 3) {
+            _snackbarMessage.value = "برای ارزیابی محدوده، حداقل ۳ نقطه روی نقشه انتخاب کنید."
+            return
+        }
+        val summary = IranGeologyCatalog.summarizeRegionContext(polygon)
+        val safeTitle = regionTitle.trim().ifBlank {
+            "محدوده ${summary.dominantBelt.name.take(36)}"
+        }
+        val loadedPortal = (_geoPortalState.value as? GeoPortalState.Loaded)?.result
+
+        viewModelScope.launch {
+            val report = LocalMineralProspectivityEngine.evaluateExplorationRegion(
+                userId = currentUserId ?: "guest",
+                title = safeTitle,
+                polygon = polygon,
+                summary = summary,
+                cadastreBlocks = loadedPortal?.cadastreBlocks.orEmpty(),
+                gsiFeatures = loadedPortal?.gsiFeatures.orEmpty(),
+            )
+            persistAndPresentReport(report, isOfflineEngine = true)
+        }
     }
 
     fun analyzeSelectedRegion(regionTitle: String) {
@@ -268,43 +361,53 @@ class ZarkavViewModel(
                     recommendedNextSteps = aiResult.recommendedNextSteps,
                     targetMinerals = aiResult.targetMinerals,
                 )
-
-                if (repository != null && !currentUserId.isNullOrBlank()) {
-                    val savedId = repository.saveExplorationReport(draftReport).getOrNull()
-                    if (savedId != null) {
-                        _explorationAiState.value = ExplorationAiState.Completed(
-                            report = draftReport.copy(id = savedId),
-                            savedToCloud = true,
-                        )
-                        _snackbarMessage.value = "تحلیل هوشمند انجام و در حساب شما ذخیره شد."
-                    } else {
-                        _explorationAiState.value = ExplorationAiState.Completed(
-                            report = draftReport,
-                            savedToCloud = false,
-                        )
-                        _snackbarMessage.value = "تحلیل آماده شد اما ذخیره ابری با خطا مواجه شد."
-                    }
-                } else {
-                    val localId = localGuestStore.saveReport(draftReport).getOrNull()
-                    _explorationAiState.value = ExplorationAiState.Completed(
-                        report = if (localId != null) draftReport.copy(id = localId) else draftReport,
-                        savedToCloud = false,
-                    )
-                    _snackbarMessage.value = "تحلیل هوشمند انجام و روی دستگاه ذخیره شد."
-                }
+                persistAndPresentReport(draftReport, isOfflineEngine = false)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Exploration AI timed out", e)
                 _explorationAiState.value = ExplorationAiState.Error(
-                    "زمان تحلیل هوشمند به پایان رسید. لطفاً اتصال اینترنت را بررسی کرده و دوباره تلاش کنید."
+                    "زمان تحلیل ابری به پایان رسید. می‌توانید از «ارزیابی سریع بومی (آفلاین)» استفاده کنید."
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Exploration AI failed", e)
                 _explorationAiState.value = ExplorationAiState.Error(
-                    e.localizedMessage ?: "خطا در تحلیل هوشمند منطقه"
+                    "تحلیل ابری در دسترس نیست (${e.localizedMessage ?: "خطای شبکه"}). از دکمه «ارزیابی سریع بومی» استفاده کنید."
                 )
             }
+        }
+    }
+
+    private suspend fun persistAndPresentReport(
+        draftReport: ExplorationReport,
+        isOfflineEngine: Boolean,
+    ) {
+        if (repository != null && !currentUserId.isNullOrBlank()) {
+            val savedId = repository.saveExplorationReport(draftReport).getOrNull()
+            if (savedId != null) {
+                _explorationAiState.value = ExplorationAiState.Completed(
+                    report = draftReport.copy(id = savedId),
+                    savedToCloud = true,
+                )
+                _snackbarMessage.value = if (isOfflineEngine) {
+                    "ارزیابی سریع بومی انجام و در حساب شما ذخیره شد."
+                } else {
+                    "تحلیل هوشمند انجام و در حساب شما ذخیره شد."
+                }
+            } else {
+                _explorationAiState.value = ExplorationAiState.Completed(
+                    report = draftReport,
+                    savedToCloud = false,
+                )
+                _snackbarMessage.value = "گزارش آماده شد اما ذخیره ابری با خطا مواجه شد."
+            }
+        } else {
+            val localId = localGuestStore.saveReport(draftReport).getOrNull()
+            _explorationAiState.value = ExplorationAiState.Completed(
+                report = if (localId != null) draftReport.copy(id = localId) else draftReport,
+                savedToCloud = false,
+            )
+            _snackbarMessage.value = "تحلیل انجام شد و روی دستگاه ذخیره شد."
         }
     }
 
@@ -320,6 +423,46 @@ class ZarkavViewModel(
             } else {
                 _snackbarMessage.value = result.exceptionOrNull()?.localizedMessage ?: "حذف گزارش ناموفق بود."
             }
+        }
+    }
+
+    fun evaluateTenderOffline(
+        tenderCode: String,
+        title: String,
+        province: String,
+        targetMineral: String,
+        lat: Double,
+        lon: Double,
+        areaHectares: Double,
+        notes: String,
+    ) {
+        val safeLat = lat.coerceIn(IranGeologyCatalog.MIN_LAT, IranGeologyCatalog.MAX_LAT)
+        val safeLon = lon.coerceIn(IranGeologyCatalog.MIN_LON, IranGeologyCatalog.MAX_LON)
+        val box = listOf(
+            LatLon(safeLat + 0.08, safeLon - 0.08),
+            LatLon(safeLat + 0.08, safeLon + 0.08),
+            LatLon(safeLat - 0.08, safeLon + 0.08),
+            LatLon(safeLat - 0.08, safeLon - 0.08),
+        )
+        val contextSummary = IranGeologyCatalog.summarizeRegionContext(box)
+        val loadedPortal = (_geoPortalState.value as? GeoPortalState.Loaded)?.result
+
+        viewModelScope.launch {
+            val evaluation = LocalMineralProspectivityEngine.evaluateTenderZone(
+                userId = currentUserId ?: "guest",
+                tenderCode = tenderCode.ifBlank { "ZRK-${System.currentTimeMillis() % 10000}" },
+                title = title.ifBlank { "محدوده مزایده‌ای ${province.ifBlank { "ایران" }}" },
+                province = province.ifBlank { "نامشخص" },
+                targetMineral = targetMineral.ifBlank { "مس و طلا" },
+                lat = safeLat,
+                lon = safeLon,
+                areaHectares = areaHectares.coerceAtLeast(1.0),
+                notes = notes,
+                summary = contextSummary,
+                cadastreBlocks = loadedPortal?.cadastreBlocks.orEmpty(),
+                gsiFeatures = loadedPortal?.gsiFeatures.orEmpty(),
+            )
+            persistAndPresentTender(evaluation)
         }
     }
 
@@ -375,37 +518,40 @@ class ZarkavViewModel(
                     biddingRecommendation = aiResult.biddingRecommendation,
                     status = TenderStatus.EVALUATED.name,
                 )
-
-                if (repository != null && !currentUserId.isNullOrBlank()) {
-                    val savedId = repository.saveTenderEvaluation(evaluation).getOrNull()
-                    _tenderAiState.value = TenderAiState.Completed(
-                        evaluation = if (savedId != null) evaluation.copy(id = savedId) else evaluation,
-                        savedToCloud = savedId != null,
-                    )
-                    _snackbarMessage.value = if (savedId != null) {
-                        "ارزیابی محدوده مزایده‌ای ذخیره شد."
-                    } else {
-                        "ارزیابی انجام شد اما ذخیره ابری ناموفق بود."
-                    }
-                } else {
-                    val localId = localGuestStore.saveTender(evaluation).getOrNull()
-                    _tenderAiState.value = TenderAiState.Completed(
-                        evaluation = if (localId != null) evaluation.copy(id = localId) else evaluation,
-                        savedToCloud = false,
-                    )
-                    _snackbarMessage.value = "ارزیابی مزایده روی دستگاه ذخیره شد."
-                }
+                persistAndPresentTender(evaluation)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Tender AI timed out", e)
-                _tenderAiState.value = TenderAiState.Error("زمان ارزیابی مزایده به پایان رسید. دوباره تلاش کنید.")
+                _tenderAiState.value = TenderAiState.Error("زمان ارزیابی ابری به پایان رسید. از دکمه «ارزیابی سریع بومی» استفاده کنید.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Tender AI failed", e)
                 _tenderAiState.value = TenderAiState.Error(
-                    e.localizedMessage ?: "خطا در ارزیابی محدوده مزایده‌ای"
+                    "ارزیابی ابری در دسترس نیست (${e.localizedMessage ?: "خطای شبکه"}). از دکمه «ارزیابی سریع بومی» استفاده کنید."
                 )
             }
+        }
+    }
+
+    private suspend fun persistAndPresentTender(evaluation: TenderEvaluation) {
+        if (repository != null && !currentUserId.isNullOrBlank()) {
+            val savedId = repository.saveTenderEvaluation(evaluation).getOrNull()
+            _tenderAiState.value = TenderAiState.Completed(
+                evaluation = if (savedId != null) evaluation.copy(id = savedId) else evaluation,
+                savedToCloud = savedId != null,
+            )
+            _snackbarMessage.value = if (savedId != null) {
+                "ارزیابی محدوده مزایده‌ای ذخیره شد."
+            } else {
+                "ارزیابی انجام شد اما ذخیره ابری ناموفق بود."
+            }
+        } else {
+            val localId = localGuestStore.saveTender(evaluation).getOrNull()
+            _tenderAiState.value = TenderAiState.Completed(
+                evaluation = if (localId != null) evaluation.copy(id = localId) else evaluation,
+                savedToCloud = false,
+            )
+            _snackbarMessage.value = "ارزیابی مزایده روی دستگاه ذخیره شد."
         }
     }
 
@@ -433,6 +579,13 @@ class ZarkavViewModel(
             } else {
                 _backendFeedState.value = BackendFeedState.NotConfigured
             }
+        }
+    }
+
+    fun saveGeoPortalConfig(cadastreEndpoint: String, gsiEndpoint: String) {
+        viewModelScope.launch {
+            settingsRepository.saveGeoPortalConfig(cadastreEndpoint, gsiEndpoint)
+            _snackbarMessage.value = "آدرس پایگاه‌های کاداستر و زمین‌شناسی ذخیره شد."
         }
     }
 
