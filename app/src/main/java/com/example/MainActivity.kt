@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -58,6 +59,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.attemptAutoSignIn
 import com.example.core.authStateFlow
 import com.example.core.configureAppCheck
+import com.example.core.isGooglePlayServicesAvailable
 import com.example.core.safeCreateCredentialManager
 import com.example.core.signOut
 import com.example.data.ai.ZarkavAiService
@@ -77,6 +79,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 private enum class ZarkavTab(
@@ -119,19 +122,36 @@ private fun ZarkavAppNavigation(
     useDarkTheme: Boolean,
     settingsRepository: SettingsRepository,
 ) {
-    val auth = remember { Firebase.auth }
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val auth = remember {
+        try {
+            Firebase.auth
+        } catch (t: Throwable) {
+            Log.e("MainActivity", "Firebase.auth unavailable", t)
+            null
+        }
+    }
+    val currentUser by (auth?.authStateFlow() ?: flowOf(null))
+        .collectAsStateWithLifecycle(initialValue = runCatching { auth?.currentUser }.getOrNull())
+    val guestModePreferred by settingsRepository.guestModePreferred.collectAsStateWithLifecycle(initialValue = false)
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { safeCreateCredentialManager(context) }
-    var isGuestMode by rememberSaveable { mutableStateOf(false) }
+    val hasGms = remember(context) { isGooglePlayServicesAvailable(context) }
+    val credentialManager = remember(context, hasGms) {
+        if (hasGms) safeCreateCredentialManager(context) else null
+    }
+    var isGuestSession by rememberSaveable(hasGms) { mutableStateOf(!hasGms) }
+    var forceAuthScreen by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (auth.currentUser == null) {
+    LaunchedEffect(hasGms, guestModePreferred) {
+        if (hasGms && !guestModePreferred && auth?.currentUser == null) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = { isGuestMode = false },
+                onAuthSuccess = {
+                    isGuestSession = false
+                    forceAuthScreen = false
+                },
                 onUnauthenticated = {},
                 scope = scope,
             )
@@ -139,10 +159,14 @@ private fun ZarkavAppNavigation(
     }
 
     val user = currentUser
+    val shouldEnterGuest = !forceAuthScreen && (isGuestSession || guestModePreferred || !hasGms)
+
     when {
         user != null -> {
             LaunchedEffect(user.uid) {
-                isGuestMode = false
+                isGuestSession = false
+                forceAuthScreen = false
+                settingsRepository.setGuestModePreferred(false)
             }
             key(user.uid) {
                 ZarkavMainShell(
@@ -150,25 +174,41 @@ private fun ZarkavAppNavigation(
                     useDarkTheme = useDarkTheme,
                     settingsRepository = settingsRepository,
                     credentialManager = credentialManager,
-                    onExitGuestMode = { isGuestMode = false },
+                    onExitGuestMode = {
+                        isGuestSession = false
+                        forceAuthScreen = true
+                        scope.launch { settingsRepository.setGuestModePreferred(false) }
+                    },
                 )
             }
         }
-        isGuestMode -> {
+        shouldEnterGuest -> {
             key("guest") {
                 ZarkavMainShell(
                     user = null,
                     useDarkTheme = useDarkTheme,
                     settingsRepository = settingsRepository,
                     credentialManager = credentialManager,
-                    onExitGuestMode = { isGuestMode = false },
+                    onExitGuestMode = {
+                        isGuestSession = false
+                        forceAuthScreen = true
+                        scope.launch { settingsRepository.setGuestModePreferred(false) }
+                    },
                 )
             }
         }
         else -> {
             AuthScreen(
-                onAuthSuccess = { isGuestMode = false },
-                onContinueAsGuest = { isGuestMode = true },
+                onAuthSuccess = {
+                    isGuestSession = false
+                    forceAuthScreen = false
+                    scope.launch { settingsRepository.setGuestModePreferred(false) }
+                },
+                onContinueAsGuest = {
+                    isGuestSession = true
+                    forceAuthScreen = false
+                    scope.launch { settingsRepository.setGuestModePreferred(true) }
+                },
             )
         }
     }

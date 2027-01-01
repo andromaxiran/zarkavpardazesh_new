@@ -20,6 +20,8 @@ private const val TAG = "ZarkavLocalGuestStore"
 
 class ZarkavLocalGuestStore(private val context: Context) {
 
+    private val ioLock = Any()
+
     private val file: File
         get() = File(context.filesDir, "zarkav_guest_cache.json")
 
@@ -80,7 +82,7 @@ class ZarkavLocalGuestStore(private val context: Context) {
         }
     }
 
-    private fun loadFromDisk() {
+    private fun loadFromDisk(): Unit = synchronized(ioLock) {
         try {
             if (!file.exists()) return
             val raw = file.readText()
@@ -157,7 +159,7 @@ class ZarkavLocalGuestStore(private val context: Context) {
         }
     }
 
-    private fun persistToDisk() {
+    private fun persistToDisk(): Unit = synchronized(ioLock) {
         try {
             val reportsArray = JSONArray()
             _reports.value.forEach { r ->
@@ -209,6 +211,7 @@ class ZarkavLocalGuestStore(private val context: Context) {
                 put("reports", reportsArray)
                 put("tenders", tendersArray)
             }
+            file.parentFile?.mkdirs()
             file.writeText(root.toString())
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to persist guest cache", t)

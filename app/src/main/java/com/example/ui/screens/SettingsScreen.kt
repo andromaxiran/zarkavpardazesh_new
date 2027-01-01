@@ -36,11 +36,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.GoogleSignInButton
+import com.example.core.isGooglePlayServicesAvailable
 
 @Composable
 fun SettingsScreen(
@@ -56,6 +58,8 @@ fun SettingsScreen(
     onExitGuestMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val hasGms = remember(context) { isGooglePlayServicesAvailable(context) }
     var urlInput by remember { mutableStateOf(backendUrl) }
     var tokenInput by remember { mutableStateOf(backendToken) }
     var authError by remember { mutableStateOf<String?>(null) }
@@ -120,17 +124,32 @@ fun SettingsScreen(
                 }
 
                 if (isGuestMode) {
-                    if (authError != null) {
-                        Text(
-                            text = authError.orEmpty(),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
+                    if (hasGms) {
+                        if (authError != null) {
+                            Text(
+                                text = authError.orEmpty(),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        GoogleSignInButton(
+                            onAuthSuccess = { authError = null },
+                            onAuthError = { authError = it },
                         )
+                    } else {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "سرویس‌های گوگل روی این دستگاه نصب/فعال نیست؛ تمام تحلیل‌ها، نقشه و خروجی PDF در حالت مهمان به‌صورت کامل کار می‌کنند.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
                     }
-                    GoogleSignInButton(
-                        onAuthSuccess = { authError = null },
-                        onAuthError = { authError = it },
-                    )
                     OutlinedButton(
                         onClick = onExitGuestMode,
                         modifier = Modifier

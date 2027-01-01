@@ -41,6 +41,8 @@ import androidx.credentials.exceptions.GetCredentialProviderConfigurationExcepti
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -78,7 +80,21 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+fun isGooglePlayServicesAvailable(context: Context): Boolean {
+    return try {
+        val status = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
+        status == ConnectionResult.SUCCESS
+    } catch (t: Throwable) {
+        Log.w(AUTH_TAG, "Google Play Services availability check failed", t)
+        false
+    }
+}
+
 fun safeCreateCredentialManager(context: Context): CredentialManager? {
+    if (!isGooglePlayServicesAvailable(context)) {
+        Log.i(AUTH_TAG, "Skipping CredentialManager: Google Play Services unavailable")
+        return null
+    }
     return try {
         CredentialManager.create(context)
     } catch (t: Throwable) {
@@ -102,7 +118,7 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
-    if (credentialManager == null) {
+    if (credentialManager == null || !isGooglePlayServicesAvailable(context)) {
         onUnauthenticated()
         return
     }
@@ -161,8 +177,8 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {},
 ) {
-    if (credentialManager == null) {
-        onAuthError("سرویس ورود گوگل روی این دستگاه در دسترس نیست.")
+    if (credentialManager == null || !isGooglePlayServicesAvailable(context)) {
+        onAuthError("سرویس‌های گوگل (Google Play Services) روی این دستگاه در دسترس نیست. لطفاً از گزینه ورود بدون حساب گوگل استفاده کنید.")
         return
     }
     val activity = context.findActivity() ?: run {

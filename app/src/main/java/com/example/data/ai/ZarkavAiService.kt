@@ -19,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import java.util.Locale
 
 private const val TAG = "ZarkavAiService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
@@ -194,8 +195,8 @@ class ZarkavAiService {
 کاربر در سامانه «زرکاو» محدوده‌ای را روی نقشه برای اکتشاف هوشمند انتخاب کرده است.
 اطلاعات دقیق محدوده انتخاب‌شده:
 - عنوان محدوده: $title
-- مختصات مرکز (WGS84): عرض جغرافیایی ${"%.4f".format(contextSummary.center.lat)}°، طول جغرافیایی ${"%.4f".format(contextSummary.center.lon)}°
-- مساحت محدوده: ${"%.2f".format(contextSummary.areaKm2)} کیلومترمربع (محیط ${"%.2f".format(contextSummary.perimeterKm)} کیلومتر)
+- مختصات مرکز (WGS84): عرض جغرافیایی ${String.format(Locale.US, "%.4f", contextSummary.center.lat)}°، طول جغرافیایی ${String.format(Locale.US, "%.4f", contextSummary.center.lon)}°
+- مساحت محدوده: ${String.format(Locale.US, "%.2f", contextSummary.areaKm2)} کیلومترمربع (محیط ${String.format(Locale.US, "%.2f", contextSummary.perimeterKm)} کیلومتر)
 - تعداد رئوس چندضلعی: ${polygon.size}
 - پهنه تکتونیکی-متالوژنی غالب: ${contextSummary.dominantBelt.name} (${contextSummary.dominantBelt.description})
 - کانی‌های شاخص پهنه: ${contextSummary.dominantBelt.primaryCommodities.joinToString("، ")}
@@ -267,8 +268,8 @@ class ZarkavAiService {
 - عنوان محدوده: $title
 - استان / شهرستان: $province
 - ماده معدنی هدف: $targetMineral
-- مختصات: عرض ${"%.4f".format(lat)}°، طول ${"%.4f".format(lon)}°
-- مساحت: ${"%.1f".format(areaHectares)} هکتار
+- مختصات: عرض ${String.format(Locale.US, "%.4f", lat)}°، طول ${String.format(Locale.US, "%.4f", lon)}°
+- مساحت: ${String.format(Locale.US, "%.1f", areaHectares)} هکتار
 - توضیحات آگهی: ${notes.ifBlank { "بدون توضیح اضافه" }}
 
 بافت زمین‌شناسی محاسبه‌شده در زرکاو برای این مختصات:

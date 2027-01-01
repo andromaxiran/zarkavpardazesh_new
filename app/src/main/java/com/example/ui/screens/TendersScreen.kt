@@ -64,6 +64,21 @@ import com.example.data.model.TenderEvaluation
 import com.example.ui.BackendFeedState
 import com.example.ui.CloudUiState
 import com.example.ui.TenderAiState
+import java.util.Locale
+
+private fun String.toAsciiDoubleOrNull(): Double? {
+    val normalized = buildString(length) {
+        for (ch in this@toAsciiDoubleOrNull.trim()) {
+            when (ch) {
+                in '۰'..'۹' -> append(('0'.code + (ch.code - '۰'.code)).toChar())
+                in '٠'..'٩' -> append(('0'.code + (ch.code - '٠'.code)).toChar())
+                '٫', ',' -> append('.')
+                else -> append(ch)
+            }
+        }
+    }
+    return normalized.toDoubleOrNull()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -371,9 +386,9 @@ fun TendersScreen(
 
                 Button(
                     onClick = {
-                        val lat = latText.toDoubleOrNull() ?: 32.0
-                        val lon = lonText.toDoubleOrNull() ?: 54.0
-                        val area = areaText.toDoubleOrNull() ?: 450.0
+                        val lat = latText.toAsciiDoubleOrNull() ?: 32.0
+                        val lon = lonText.toAsciiDoubleOrNull() ?: 54.0
+                        val area = areaText.toAsciiDoubleOrNull() ?: 450.0
                         onEvaluateTender(
                             tenderCode,
                             title,

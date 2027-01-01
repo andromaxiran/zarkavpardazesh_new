@@ -4,12 +4,12 @@ import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.geology.IranGeologyCatalog
 import com.example.data.local.ZarkavLocalGuestStore
 import com.example.data.model.ExplorationReport
 import com.example.data.model.TenderEvaluation
+import com.example.data.prefs.SettingsRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import com.example.ui.BackendFeedState
@@ -180,7 +180,7 @@ class ZarkavStartupTest {
     }
 
     @Test
-    fun `guest mode button triggers callback`() {
+    fun `guest mode button is visible without scrolling and triggers callback`() {
         var enteredGuest = false
         composeRule.setContent {
             ZarkavTheme(darkTheme = true) {
@@ -190,9 +190,19 @@ class ZarkavStartupTest {
                 )
             }
         }
-        composeRule.onNodeWithTag("guest_mode_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("guest_mode_button").performClick()
         composeRule.waitForIdle()
         assertTrue(enteredGuest)
+    }
+
+    @Test
+    fun `settings repository persists guest mode preference`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = SettingsRepository(context)
+        repo.setGuestModePreferred(true)
+        assertTrue(repo.guestModePreferred.first())
+        repo.setGuestModePreferred(false)
+        assertTrue(!repo.guestModePreferred.first())
     }
 
     @Test
