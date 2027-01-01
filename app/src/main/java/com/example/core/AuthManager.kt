@@ -58,6 +58,16 @@ import kotlinx.coroutines.withContext
 
 private const val AUTH_TAG = "Auth"
 
+private fun googleWebClientId(context: Context): String? {
+    val resourceId = context.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        context.packageName,
+    )
+    if (resourceId == 0) return null
+    return context.getString(resourceId).takeIf { it.isNotBlank() }
+}
+
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -87,9 +97,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = googleWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -133,10 +141,8 @@ fun onGoogleSignInClicked(
         onAuthError("امکان باز کردن پنجره ورود بدون Activity وجود ندارد")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("پیکربندی ورود گوگل (default_web_client_id) یافت نشد")
+    val clientId = googleWebClientId(context) ?: run {
+        onAuthError("پیکربندی ورود گوگل (default_web_client_id) یافت نشد؛ فایل google-services.json را بررسی کنید")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
